@@ -1,0 +1,367 @@
+'use strict';
+/* Kalender: läuft vollständig auf dem Gerät. Einträge liegen nur im lokalen Speicher. */
+const $ = id => document.getElementById(id);
+const KEY = 'kalender.v1';
+const DEMO = new URLSearchParams(location.search).has('demo');
+const SYM = { kraempfe:'Krämpfe', kopf:'Kopfschmerzen', ruecken:'Rückenschmerzen', brust:'Brustspannen', blaeh:'Blähbauch', muede:'Müdigkeit', schlaf:'Schlecht geschlafen', hunger:'Heißhunger', haut:'Unreine Haut', gereizt:'Gereizt', gut:'Gute Laune' };
+const FLOW = ['Leicht', 'Mittel', 'Stark'];
+
+/* ---- Datum: Tage als ganze Zahlen (UTC), dadurch keine Sommerzeit-Fehler ---- */
+const num = (y, m, d) => Math.round(Date.UTC(y, m, d) / 864e5);
+const parts = n => { const t = new Date(n * 864e5); return { y: t.getUTCFullYear(), m: t.getUTCMonth(), d: t.getUTCDate(), w: (t.getUTCDay() + 6) % 7 }; };
+const iso = n => new Date(n * 864e5).toISOString().slice(0, 10);
+const un = s => { const [y, m, d] = s.split('-').map(Number); return num(y, m - 1, d); };
+const today = () => { const t = new Date(); return num(t.getFullYear(), t.getMonth(), t.getDate()); };
+const fmt = (n, o) => new Intl.DateTimeFormat('de-DE', { timeZone: 'UTC', ...o }).format(new Date(n * 864e5));
+const dm = n => fmt(n, { day: 'numeric', month: 'long' });
+const span = (a, b) => a === b ? dm(a) : parts(a).m === parts(b).m ? parts(a).d + '. bis ' + dm(b) : dm(a) + ' bis ' + dm(b);
+const days = n => n + (n === 1 ? ' Tag' : ' Tage');
+
+/* ---- Speicher ---- */
+const fresh = () => ({ v: 1, days: {}, set: { len: 28, dur: 5, fertile: true }, backup: null, hintDone: false });
+/** Prüft und bereinigt geladene Daten; wirft bei fremden Dateien. */
+function clean(o) {
+  if (!o || o.v !== 1 || typeof o.days !== 'object' || !o.days) throw new Error('format');
+  const r = fresh();
+  for (const [k, v] of Object.entries(o.days)) {
+    if (!/^\d{4}-\d\d-\d\d$/.test(k) || iso(un(k)) !== k || !v || typeof v !== 'object') continue;
+    const e = {};
+    if (v.p) e.p = 1;
+    if (v.p && [1, 2, 3].includes(v.flow)) e.flow = v.flow;
+    if (Array.isArray(v.sym)) { const s = [...new Set(v.sym)].filter(x => Object.hasOwn(SYM, x)); if (s.length) e.sym = s; }
+    if (typeof v.note === 'string' && v.note) e.note = v.note.slice(0, 500);
+    if (Object.keys(e).length) r.days[k] = e;
+  }
+  const s = o.set || {};
+  if (Number.isInteger(s.len) && s.len >= 18 && s.len <= 60) r.set.len = s.len;
+  if (Number.isInteger(s.dur) && s.dur >= 1 && s.dur <= 12) r.set.dur = s.dur;
+  r.set.fertile = s.fertile !== false;
+  r.backup = typeof o.backup === 'string' ? o.backup : null;
+  r.hintDone = !!o.hintDone;
+  return r;
+}
+let broken = false;
+function load() {
+  if (DEMO) return demo();
+  let raw = null;
+  try { raw = localStorage.getItem(KEY); } catch { broken = true; }
+  if (!raw) return fresh();
+  try { return clean(JSON.parse(raw)); }
+  catch { try { localStorage.setItem(KEY + '.defekt', raw); } catch {} return fresh(); }
+}
+function save() {
+  if (DEMO) return true;
+  try { localStorage.setItem(KEY, JSON.stringify(S)); return true; }
+  catch { toast('Speichern nicht möglich. Bitte Speicherplatz prüfen.'); return false; }
+}
+/** Erfundene Beispieldaten, nur unter ?demo */
+function demo() {
+  const r = fresh(), t = today();
+  const L = [28,29,27,28,30,28,26,28,29,31,28,27,28,28,29,27,30,28,27,28,29,28,26,28,29,28], D = [5,5,4,5,6,5,5,4,5,5,6,5,4,5,5,5,5,4,5,6,5,5,5,4,5,5];
+  let s = t - 20;
+  const add = (n, x) => { if (n > t) return; const e = r.days[iso(n)] ||= {}; e.sym = [...new Set([...(e.sym || []), x])]; };
+  for (let i = 0; i < L.length; i++) {
+    for (let k = 0; k < D[i]; k++) Object.assign(r.days[iso(s + k)] ||= {}, { p: 1, flow: k === 0 ? 2 : k < 3 ? 3 : k === D[i] - 1 ? 1 : 2 });
+    add(s, 'kraempfe'); if (i % 3) add(s + 1, 'kraempfe'); if (i % 2) add(s + 1, 'muede');
+    if (i % 4 !== 3) add(s - 3, 'hunger'); if (i % 3 !== 2) add(s - 2, 'schlaf'); if (i % 2) add(s + 13, 'gut');
+    s -= L[i];
+  }
+  r.hintDone = false;
+  return r;
+}
+
+/* ---- Auswertung ---- */
+const isP = n => !!S.days[iso(n)]?.p;
+function analyse() {
+  const t = today(), P = Object.keys(S.days).filter(k => S.days[k].p).map(un).sort((a, b) => a - b);
+  const c = [];
+  // Lücken bis zu zwei Tagen gehören noch zur selben Periode
+  for (const n of P) { const l = c[c.length - 1]; if (l && n - l.end <= 3) l.end = n; else c.push({ start: n, end: n }); }
+  c.forEach((x, i) => { x.dur = x.end - x.start + 1; x.len = c[i + 1] ? c[i + 1].start - x.start : null; x.ok = x.len !== null && x.len >= 15 && x.len <= 60; });
+  const last = c[c.length - 1];
+  const ongoing = !!last && last.end >= t - 1;
+  const mean = a => a.reduce((x, y) => x + y, 0) / a.length;
+  const L = c.filter(x => x.ok).slice(-6).map(x => x.len), D = c.filter(x => !(x === last && ongoing)).slice(-6).map(x => x.dur);
+  const len = L.length ? Math.round(mean(L)) : S.set.len, dur = D.length ? Math.round(mean(D)) : S.set.dur;
+  const spread = L.length >= 3 ? Math.max(1, Math.round(Math.sqrt(mean(L.map(x => (x - mean(L)) ** 2))))) : null;
+  const r = { t, c, last, ongoing, len, dur, spread, next: null, late: 0, stale: false, f: new Set(), o: new Set(), ovu: new Set() };
+  if (!last) return r;
+  if (t - last.start > len + 60) { r.stale = true; return r; }
+  const due = last.start + len;
+  r.next = Math.max(due, t); r.late = Math.max(0, t - due);
+  if (ongoing) for (let n = Math.max(last.end + 1, t); n < last.start + dur; n++) r.f.add(n);
+  for (let s = r.next, k = 0; s < t + 400; s += len, k++) {
+    for (let i = 0; i < dur; i++) r.f.add(s + i);
+    const ov = (k ? s : due) - 14;
+    for (let i = ov - 5; i <= ov; i++) if (i > last.end) r.o.add(i);
+  }
+  return r;
+}
+
+/* ---- Zustand ---- */
+let S = load(), A = analyse(), view = 'monat', sel = today();
+let cur = (({ y, m }) => ({ y, m }))(parts(sel)), year = cur.y, metric = 'len', range = 12, pick = null, lastToday = today();
+const canEdit = n => n <= today();
+
+function commit() { save(); A = analyse(); render(); }
+function render() { if (view === 'monat') { status(); month(); day(); } else if (view === 'jahr') yearView(); else history(); }
+
+/* ---- Monat ---- */
+function status() {
+  let big, txt;
+  if (broken) { big = 'Kein Speicher'; txt = 'Dieser Browser erlaubt kein Speichern. Öffne die App in Safari, nicht im privaten Modus.'; }
+  else if (!A.last) { big = 'Los geht’s'; txt = 'Zieh mit dem Finger über die Tage deiner letzten Periode.'; }
+  else if (A.stale) { big = 'Willkommen zurück'; txt = 'Trag deine letzte Periode ein, dann gibt es wieder eine Vorhersage.'; }
+  else if (A.ongoing) {
+    big = 'Periode, Tag ' + (A.t - A.last.start + 1);
+    const end = A.last.start + A.dur - 1;
+    txt = end > A.t ? 'Dauert voraussichtlich bis ' + dm(end) + '.' : 'Nächste Periode voraussichtlich ab ' + dm(A.next) + '.';
+  } else if (A.late) { big = days(A.late) + ' später'; txt = 'Die Periode war ab ' + dm(A.t - A.late) + ' erwartet.'; }
+  else {
+    const n = A.next - A.t;
+    big = n === 0 ? 'Heute erwartet' : n === 1 ? 'Noch 1 Tag' : 'Noch ' + n + ' Tage';
+    txt = 'Nächste Periode voraussichtlich ' + span(A.next, A.next + A.dur - 1) + (A.spread ? ', ± ' + days(A.spread) : '') + '.';
+  }
+  $('statusBig').textContent = big; $('statusText').textContent = txt;
+}
+let cells = [], first = 0;
+function gridStart(y, m) { const a = num(y, m, 1); return a - parts(a).w; }
+function month() {
+  const { y, m } = cur, a = num(y, m, 1), z = num(y, m + 1, 0);
+  first = gridStart(y, m);
+  const rows = Math.ceil((z - first + 1) / 7), g = $('grid');
+  $('monthName').textContent = fmt(a, { month: 'long', year: 'numeric' });
+  $('todayBtn').hidden = y === parts(A.t).y && m === parts(A.t).m && sel === A.t;
+  if (g.children.length !== rows * 7) {
+    g.textContent = '';
+    for (let i = 0; i < rows * 7; i++) { const b = document.createElement('button'); b.innerHTML = '<span class="n"></span><span class="dot"></span>'; g.append(b); }
+  }
+  cells = [...g.children];
+  cells.forEach((b, i) => {
+    const n = first + i; paint(b, n, 'd');
+    b.dataset.n = n;
+    b.classList.toggle('out', n < a || n > z);
+    b.classList.toggle('sel', n === sel);
+    b.firstChild.textContent = parts(n).d;
+    const e = S.days[iso(n)];
+    b.lastChild.hidden = !(e && (e.sym || e.note));
+    b.setAttribute('aria-label', fmt(n, { weekday: 'long', day: 'numeric', month: 'long' }) + (isP(n) ? ', Periode' : A.f.has(n) ? ', Periode erwartet' : '') + (n === A.t ? ', heute' : ''));
+    b.setAttribute('aria-pressed', n === sel);
+  });
+  $('hint').hidden = S.hintDone;
+  $('legFertile').hidden = !S.set.fertile;
+}
+function paint(b, n, base) {
+  const p = isP(n), f = !p && A.f.has(n), same = p ? isP : x => !isP(x) && A.f.has(x);
+  b.className = base + (p ? ' p' : f ? ' f' : S.set.fertile && A.o.has(n) ? ' o' : '');
+  if (p || f) { if (!same(n - 1)) b.classList.add('s'); if (!same(n + 1)) b.classList.add('e'); }
+  if (n === A.t) b.classList.add('today');
+}
+function cycleDay(n) { let r = null; for (const x of A.c) if (x.start <= n) r = x; return r && n - r.start < (r.len ?? 90) ? n - r.start + 1 : null; }
+function day() {
+  const e = S.days[iso(sel)] || {}, ok = canEdit(sel), cd = cycleDay(sel);
+  $('dayTitle').textContent = fmt(sel, { weekday: 'long', day: 'numeric', month: 'long' });
+  $('daySub').textContent = !ok ? (A.f.has(sel) ? 'Periode erwartet' : S.set.fertile && A.o.has(sel) ? 'Fruchtbar (geschätzt)' : 'Liegt in der Zukunft') : cd ? 'Zyklustag ' + cd : 'Vor dem ersten Eintrag';
+  const t = $('dayToggle'); t.hidden = !ok; t.textContent = e.p ? 'Entfernen' : 'Periode'; t.classList.toggle('on', !!e.p);
+  t.setAttribute('aria-label', e.p ? 'Periode an diesem Tag entfernen' : 'Periode an diesem Tag eintragen');
+  $('dayBody').hidden = !ok; $('flowWrap').hidden = !e.p;
+  [...$('flow').children].forEach((b, i) => b.setAttribute('aria-pressed', e.flow === i + 1));
+  [...$('sym').children].forEach(b => b.setAttribute('aria-pressed', !!e.sym?.includes(b.dataset.k)));
+  if (document.activeElement !== $('note')) $('note').value = e.note || '';
+}
+function edit(n, fn) {
+  const k = iso(n), e = S.days[k] || {}; fn(e);
+  if (!e.p) { delete e.p; delete e.flow; } if (!e.sym?.length) delete e.sym; if (!e.note) delete e.note; if (!e.flow) delete e.flow;
+  if (Object.keys(e).length) S.days[k] = e; else delete S.days[k];
+}
+
+/* ---- Ziehen: freie Tage = eintragen, bestehende Periode = Anfang/Ende verschieben ---- */
+let drag = null, noClick = false;
+const at = ev => { const r = $('grid').getBoundingClientRect(), c = Math.floor((ev.clientX - r.left) / r.width * 7), w = Math.floor((ev.clientY - r.top) / r.height * (cells.length / 7)); return first + Math.min(6, Math.max(0, c)) + 7 * Math.min(cells.length / 7 - 1, Math.max(0, w)); };
+$('grid').addEventListener('pointerdown', ev => {
+  if (!ev.isPrimary || ev.button) return;
+  noClick = false;
+  const n = at(ev); let a = n, b = n; const p = isP(n);
+  if (p) { while (isP(a - 1)) a--; while (isP(b + 1)) b++; }
+  drag = { n, x: ev.clientX, y: ev.clientY, on: false, before: JSON.stringify(S.days), p, a, b, end: p && n - a >= b - n, start: p && n - a < b - n, last: n };
+});
+$('grid').addEventListener('pointermove', ev => {
+  if (!drag || !ev.isPrimary) return;
+  if (!drag.on) {
+    if (Math.abs(ev.clientX - drag.x) < 9 && at(ev) === drag.n) return;
+    drag.on = true; $('grid').classList.add('dragging');
+    try { $('grid').setPointerCapture(ev.pointerId); } catch {}
+  }
+  let n = Math.min(at(ev), today());
+  if (n === drag.last && drag.done) return;
+  drag.last = n; drag.done = true;
+  if (drag.n > today()) return;
+  S.days = JSON.parse(drag.before);
+  let lo, hi;
+  if (!drag.p) { lo = Math.min(drag.n, n); hi = Math.max(drag.n, n); }
+  else if (drag.end) { lo = drag.a; hi = Math.max(drag.a, n); }
+  else { lo = Math.min(drag.b, n); hi = drag.b; }
+  if (drag.p) for (let i = drag.a; i <= drag.b; i++) if (i < lo || i > hi) edit(i, e => { delete e.p; });
+  for (let i = lo; i <= hi; i++) edit(i, e => { e.p = 1; });
+  drag.lo = lo; drag.hi = hi;
+  A = analyse(); status(); month();
+});
+function finish(ev, cancel) {
+  if (!drag) return; const d = drag; drag = null; $('grid').classList.remove('dragging');
+  if (!d.on) return;
+  noClick = true; setTimeout(() => { noClick = false; }, 350);
+  if (cancel) { S.days = JSON.parse(d.before); A = analyse(); render(); return; }
+  if (d.n > today()) { toast('Eintragen geht nur bis heute.'); return; }
+  if (JSON.stringify(S.days) === d.before) { render(); return; }
+  sel = Math.min(d.hi, today()); S.hintDone = true; commit();
+  toast('Periode ' + span(d.lo, d.hi), d.before);
+}
+$('grid').addEventListener('pointerup', e => finish(e, false));
+$('grid').addEventListener('pointercancel', e => finish(e, true));
+$('grid').addEventListener('touchmove', e => { if (drag?.on && e.cancelable) e.preventDefault(); }, { passive: false });
+$('grid').addEventListener('contextmenu', e => e.preventDefault());
+$('grid').addEventListener('click', ev => {
+  if (noClick) { noClick = false; return; }
+  const b = ev.target.closest('.d'); if (!b) return;
+  $('note').blur(); sel = +b.dataset.n; render();
+});
+
+$('dayToggle').onclick = () => { const b = JSON.stringify(S.days), was = isP(sel); edit(sel, e => { if (was) delete e.p; else e.p = 1; }); commit(); toast(was ? 'Periode entfernt' : 'Periode eingetragen', b); };
+FLOW.forEach((l, i) => { const b = document.createElement('button'); b.textContent = l; b.onclick = () => { edit(sel, e => { e.flow = e.flow === i + 1 ? 0 : i + 1; }); commit(); }; $('flow').append(b); });
+Object.entries(SYM).forEach(([k, l]) => { const b = document.createElement('button'); b.textContent = l; b.dataset.k = k; b.onclick = () => { edit(sel, e => { const s = new Set(e.sym || []); s.has(k) ? s.delete(k) : s.add(k); e.sym = [...s]; }); commit(); }; $('sym').append(b); });
+$('note').addEventListener('input', () => { edit(sel, e => { e.note = $('note').value; }); save(); month(); });
+const go = d => { const p = parts(num(cur.y, cur.m + d, 1)); cur = { y: p.y, m: p.m }; month(); };
+$('prevM').onclick = () => go(-1); $('nextM').onclick = () => go(1);
+$('todayBtn').onclick = () => { sel = today(); const p = parts(sel); cur = { y: p.y, m: p.m }; render(); };
+
+/* ---- Jahr ---- */
+function yearView() {
+  $('yearName').textContent = year;
+  const n = A.c.filter(x => parts(x.start).y === year).length;
+  $('yearText').textContent = n ? n + (n === 1 ? ' Periode' : ' Perioden') + ' eingetragen. Tippe auf einen Monat, um ihn zu öffnen.' : 'Tippe auf einen Monat, um ihn zu öffnen.';
+  const Y = $('year'), now = parts(A.t); Y.textContent = '';
+  for (let m = 0; m < 12; m++) {
+    const b = document.createElement('button'), a = num(year, m, 1), z = num(year, m + 1, 0), s = document.createElement('span');
+    b.className = 'mini' + (now.y === year && now.m === m ? ' now' : '');
+    b.innerHTML = '<b>' + fmt(a, { month: 'long' }) + '</b>';
+    b.setAttribute('aria-label', fmt(a, { month: 'long', year: 'numeric' }) + ' öffnen');
+    for (let i = a; i <= z; i++) { const c = document.createElement('i'); paint(c, i, ''); c.classList.remove('o'); c.textContent = parts(i).d; if (i === a) c.style.gridColumnStart = parts(a).w + 1; s.append(c); }
+    b.append(s); b.onclick = () => { cur = { y: year, m }; show('monat'); }; Y.append(b);
+  }
+}
+$('prevY').onclick = () => { year--; yearView(); }; $('nextY').onclick = () => { year++; yearView(); };
+
+/* ---- Verlauf ---- */
+const seg = (id, opts, get, set) => opts.forEach(([v, l]) => { const b = document.createElement('button'); b.textContent = l; b.dataset.v = v; b.onclick = () => { set(v); pick = null; history(); }; $(id).append(b); });
+seg('metric', [['len', 'Zykluslänge'], ['dur', 'Periodendauer']], 0, v => { metric = v; });
+seg('range', [[6, '6 Monate'], [12, '1 Jahr'], [24, '2 Jahre'], [0, 'Alles']], 0, v => { range = v; });
+function history() {
+  const full = A.c.filter(x => x.len !== null); $('histEmpty').hidden = !!full.length; $('hist').hidden = !full.length;
+  if (!full.length) return;
+  for (const b of $('metric').children) b.setAttribute('aria-pressed', b.dataset.v === metric);
+  for (const b of $('range').children) b.setAttribute('aria-pressed', +b.dataset.v === range);
+  const p = parts(A.t), from = range ? num(p.y, p.m - range, p.d) : full[0].start;
+  const data = (metric === 'len' ? A.c.filter(x => x.ok) : A.c.filter(x => !(x === A.last && A.ongoing))).filter(x => x.start >= from).map(x => ({ x: x.start, v: x[metric] }));
+  chart(data, from); patterns(); cycles(full);
+}
+function readout(data) {
+  const r = $('readout'); r.textContent = ''; const b = document.createElement('b'), s = document.createElement('span');
+  if (!data.length) { b.textContent = 'Keine Zyklen in diesem Zeitraum'; s.textContent = 'Wähle einen längeren Zeitraum.'; }
+  else if (pick !== null && data[pick]) { b.textContent = days(data[pick].v); s.textContent = (metric === 'len' ? 'Zyklus ab ' : 'Periode ab ') + fmt(data[pick].x, { day: 'numeric', month: 'long', year: 'numeric' }); }
+  else { const v = data.map(d => d.v), lo = Math.min(...v), hi = Math.max(...v); b.textContent = 'Im Schnitt ' + (v.reduce((x, y) => x + y, 0) / v.length).toLocaleString('de-DE', { maximumFractionDigits: 1 }) + ' Tage'; s.textContent = lo === hi ? 'Immer gleich lang' : 'Zwischen ' + lo + ' und ' + hi + ' Tagen'; }
+  r.append(b, s);
+}
+function chart(data, from) {
+  readout(data); const C = $('chart'); C.textContent = ''; if (!data.length) return;
+  const W = Math.max(280, C.clientWidth), H = 210, l = 26, r = 8, t = 10, b = 26, v = data.map(d => d.v);
+  let lo = metric === 'len' ? Math.min(24, Math.min(...v) - 1) : 0, hi = metric === 'len' ? Math.max(32, Math.max(...v) + 1) : Math.max(8, Math.max(...v) + 1);
+  const st = hi - lo > 24 ? 10 : hi - lo > 12 ? 5 : 2; lo = Math.floor(lo / st) * st; hi = Math.ceil(hi / st) * st;
+  const X = d => l + 6 + (d - from) / Math.max(1, A.t - from) * (W - l - r - 12), Y = q => t + (hi - q) / (hi - lo) * (H - t - b);
+  let s = '';
+  for (let q = lo; q <= hi; q += st) s += `<line class="grid" x1="${l}" x2="${W - r}" y1="${Y(q)}" y2="${Y(q)}"/><text x="${l - 6}" y="${Y(q) + 4}" text-anchor="end">${q}</text>`;
+  const F = parts(from), T = parts(A.t), months = (T.y - F.y) * 12 + T.m - F.m, ms = Math.max(1, Math.ceil(months / 5));
+  for (let i = 1; i <= months; i += ms) { const d = num(F.y, F.m + i, 1), x = X(d); if (x < W - 18) s += `<text x="${x}" y="${H - 6}" text-anchor="middle">${fmt(d, months > 14 ? { month: 'short', year: '2-digit' } : { month: 'short' })}</text>`; }
+  const av = v.reduce((x, y) => x + y, 0) / v.length;
+  s += `<line class="avg" x1="${l}" x2="${W - r}" y1="${Y(av)}" y2="${Y(av)}"/>`;
+  s += `<path class="line" d="${data.map((d, i) => (i ? 'L' : 'M') + X(d.x).toFixed(1) + ' ' + Y(d.v).toFixed(1)).join('')}"/>`;
+  if (pick !== null && data[pick]) s += `<line class="cross" x1="${X(data[pick].x)}" x2="${X(data[pick].x)}" y1="${t}" y2="${H - b}"/>`;
+  data.forEach((d, i) => { s += `<circle class="pt" cx="${X(d.x)}" cy="${Y(d.v)}" r="${i === pick ? 8 : data.length > 30 ? 4 : 5.5}"/>`; });
+  C.innerHTML = `<svg viewBox="0 0 ${W} ${H}" height="${H}" role="img" aria-label="${metric === 'len' ? 'Zykluslänge' : 'Periodendauer'} in Tagen, Werte stehen unten in der Liste">${s}</svg>`;
+  const near = ev => { const x = (ev.clientX - C.getBoundingClientRect().left) * W / C.clientWidth; let j = 0; data.forEach((d, i) => { if (Math.abs(X(d.x) - x) < Math.abs(X(data[j].x) - x)) j = i; }); if (j !== pick) { pick = j; chart(data, from); } };
+  C.onpointerdown = near; C.onpointermove = ev => { if (ev.pointerType === 'mouse' || ev.buttons) near(ev); };
+}
+function patterns() {
+  const R = $('patterns'); R.textContent = ''; const c = A.c.slice(-6); if (c.length < 3) return;
+  const res = [];
+  for (const k in SYM) {
+    const has = (a, b) => { for (let n = a; n <= b; n++) if (S.days[iso(n)]?.sym?.includes(k)) return true; return false; };
+    const pre = c.filter(x => has(x.start - 7, x.start - 1)).length, dur = c.filter(x => has(x.start, x.end)).length;
+    if (Math.max(pre, dur) >= 2) res.push(pre >= dur ? { k, n: pre, w: 'in der Woche vor der Periode' } : { k, n: dur, w: 'während der Periode' });
+  }
+  if (!res.length) return; res.sort((a, b) => b.n - a.n);
+  R.innerHTML = '<h2>Was sich wiederholt</h2><ul>' + res.slice(0, 4).map(x => `<li><b>${SYM[x.k]}</b><span>Bei ${x.n} der letzten ${c.length} Perioden ${x.w}</span></li>`).join('') + '</ul>';
+}
+function cycles(full) {
+  const R = $('cycles'); R.textContent = ''; const max = Math.max(...full.filter(x => x.ok).map(x => x.len), 28);
+  [...full].reverse().forEach(x => {
+    const b = document.createElement('button'); b.className = 'cyc';
+    const w = Math.min(100, x.len / max * 100);
+    b.innerHTML = `<span>${fmt(x.start, { day: 'numeric', month: 'short', year: '2-digit' })}</span><span class="bar" style="width:${w}%"><i style="width:${Math.min(100, x.dur / x.len * 100)}%"></i></span><em>${days(x.len)}</em>`;
+    b.setAttribute('aria-label', 'Zyklus ab ' + dm(x.start) + ', ' + days(x.len) + ', davon Periode ' + days(x.dur));
+    b.onclick = () => { sel = x.start; const p = parts(sel); cur = { y: p.y, m: p.m }; show('monat'); }; R.append(b);
+  });
+}
+
+/* ---- Navigation, Meldungen ---- */
+function show(v) { view = v; for (const x of ['monat', 'jahr', 'verlauf']) $('view-' + x).hidden = x !== v; for (const b of document.querySelectorAll('.tabs button')) b.dataset.view === v ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'); hideToast(); scrollTo(0, 0); render(); }
+document.querySelectorAll('.tabs button').forEach(b => { b.onclick = () => { if (b.dataset.view === 'jahr') year = cur.y; show(b.dataset.view); }; });
+let tt; const hideToast = () => { $('toast').hidden = true; };
+function toast(msg, before) {
+  clearTimeout(tt); const [s, b] = $('toast').children; s.textContent = msg; b.hidden = !before;
+  b.onclick = () => { S.days = JSON.parse(before); hideToast(); commit(); }; $('toast').hidden = false; tt = setTimeout(hideToast, 6000);
+}
+
+/* ---- Einstellungen ---- */
+const dlg = $('settings');
+function settings() {
+  $('setFertile').checked = S.set.fertile;
+  document.querySelectorAll('.step').forEach(e => { e.querySelector('output').textContent = days(S.set[e.dataset.key]); });
+  $('lastBackup').textContent = S.backup ? 'Zuletzt am ' + dm(un(S.backup)) + '.' : 'Noch keine Sicherung vorhanden.';
+}
+$('openSettings').onclick = () => { hideToast(); settings(); dlg.showModal(); };
+$('closeSettings').onclick = () => dlg.close();
+dlg.addEventListener('click', e => { if (e.target === dlg) dlg.close(); });
+$('setFertile').onchange = e => { S.set.fertile = e.target.checked; commit(); };
+document.querySelectorAll('.step').forEach(e => { const k = e.dataset.key, [lo, hi] = k === 'len' ? [18, 60] : [1, 12]; [...e.querySelectorAll('button')].forEach((b, i) => { b.onclick = () => { S.set[k] = Math.min(hi, Math.max(lo, S.set[k] + (i ? 1 : -1))); commit(); settings(); }; }); });
+async function give(name, type, text) {
+  const f = new File([text], name, { type });
+  if (navigator.canShare?.({ files: [f] })) { try { await navigator.share({ files: [f] }); return true; } catch (e) { if (e.name === 'AbortError') return false; } }
+  const a = document.createElement('a'); a.href = URL.createObjectURL(f); a.download = name; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); return true;
+}
+$('export').onclick = async () => { const k = iso(today()); if (await give('kalender-sicherung-' + k + '.json', 'application/json', JSON.stringify({ ...S, backup: k }, null, 1))) { S.backup = k; save(); settings(); } };
+$('import').onclick = () => $('file').click();
+$('file').onchange = async e => {
+  const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+  let n; try { n = clean(JSON.parse(await f.text())); } catch { alert('Diese Datei ist keine Sicherung aus dieser App. Wähle eine Datei, die mit „kalender-sicherung“ beginnt.'); return; }
+  if (Object.keys(S.days).length && !confirm('Die Sicherung ersetzt alle jetzigen Einträge. Fortfahren?')) return;
+  S = n; commit(); settings(); dlg.close(); toast('Sicherung geladen');
+};
+$('wipe').onclick = () => { if (!confirm('Alle Einträge auf diesem Gerät endgültig löschen?')) return; S = fresh(); try { if (!DEMO) localStorage.removeItem(KEY + '.defekt'); } catch {} commit(); settings(); dlg.close(); };
+function icsText() {
+  const d = n => iso(n).replaceAll('-', '');
+  return ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Kalender//DE', 'BEGIN:VEVENT', 'UID:kalender-' + d(A.next) + '@local', 'DTSTAMP:' + d(A.t) + 'T000000Z', 'DTSTART;VALUE=DATE:' + d(A.next), 'DTEND;VALUE=DATE:' + d(A.next + 1), 'SUMMARY:Kalender', 'TRANSP:TRANSPARENT', 'BEGIN:VALARM', 'ACTION:DISPLAY', 'DESCRIPTION:Kalender', 'TRIGGER:-P1DT15H', 'END:VALARM', 'END:VEVENT', 'END:VCALENDAR', ''].join('\r\n');
+}
+$('ics').onclick = () => { if (A.next === null) { alert('Trag zuerst eine Periode ein, dann kann die App erinnern.'); return; } give('kalender-erinnerung.ics', 'text/calendar', icsText()); };
+
+/* ---- Start ---- */
+$('demo').hidden = !DEMO;
+const standalone = navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
+let seen = false; try { seen = sessionStorage.getItem('install') === '1'; } catch {}
+$('install').hidden = DEMO || standalone || seen || !/iPhone|iPad/.test(navigator.userAgent);
+$('installClose').onclick = () => { $('install').hidden = true; try { sessionStorage.setItem('install', '1'); } catch {} };
+// Nach Mitternacht oder beim Zurückkehren den heutigen Tag neu setzen
+document.addEventListener('visibilitychange', () => { if (!document.hidden && today() !== lastToday) { lastToday = today(); sel = lastToday; const p = parts(sel); cur = { y: p.y, m: p.m }; A = analyse(); render(); } });
+addEventListener('resize', () => { if (view === 'verlauf') history(); });
+navigator.storage?.persist?.().catch(() => {});
+if ('serviceWorker' in navigator && location.protocol === 'https:' || location.hostname === 'localhost') navigator.serviceWorker?.register('sw.js').catch(() => {});
+show('monat');

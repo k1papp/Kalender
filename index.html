@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; manifest-src 'self'; connect-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#f8f6fb" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#18121e" media="(prefers-color-scheme: dark)">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Kalender">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<title>Kalender</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="demo" class="banner" hidden>Beispieldaten. Hier wird nichts gespeichert.</div>
+<div id="install" class="banner" hidden>
+  <p><b>Zuerst installieren, dann eintragen.</b> Tippe in Safari auf „Teilen“ und dann auf „Zum Home-Bildschirm“. Öffne die App danach immer über das Symbol.</p>
+  <button id="installClose">Verstanden</button>
+</div>
+
+<main>
+  <section id="view-monat">
+    <header class="status">
+      <div>
+        <h1 id="statusBig"></h1>
+        <p id="statusText"></p>
+      </div>
+      <button class="icon" id="openSettings" aria-label="Einstellungen">
+        <svg viewBox="0 0 24 24"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.6"/><circle cx="8" cy="17" r="2.6"/></svg>
+      </button>
+    </header>
+
+    <div class="nav">
+      <button class="icon" id="prevM" aria-label="Voriger Monat"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
+      <h2 id="monthName" aria-live="polite"></h2>
+      <button class="icon" id="nextM" aria-label="Nächster Monat"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button>
+      <button class="text" id="todayBtn">Heute</button>
+    </div>
+    <div class="week" aria-hidden="true"><span>Mo</span><span>Di</span><span>Mi</span><span>Do</span><span>Fr</span><span>Sa</span><span>So</span></div>
+    <div id="grid"></div>
+    <p id="hint">Zum Eintragen mit dem Finger über die Tage ziehen.</p>
+    <div class="legend" id="legend">
+      <span><i class="k p"></i>Periode</span><span><i class="k f"></i>Erwartet</span><span id="legFertile"><i class="k o"></i>Fruchtbar (geschätzt)</span>
+    </div>
+
+    <div id="day">
+      <div class="dayhead">
+        <div><h3 id="dayTitle"></h3><p id="daySub"></p></div>
+        <button id="dayToggle" class="pill"></button>
+      </div>
+      <div id="dayBody">
+        <div id="flowWrap"><h4 id="flowL">Stärke</h4><div class="seg" id="flow" role="group" aria-labelledby="flowL"></div></div>
+        <h4 id="symL">Wie geht es dir?</h4>
+        <div class="chips" id="sym" role="group" aria-labelledby="symL"></div>
+        <textarea id="note" rows="1" maxlength="500" placeholder="Notiz" aria-label="Notiz"></textarea>
+      </div>
+    </div>
+  </section>
+
+  <section id="view-jahr" hidden>
+    <div class="nav big">
+      <h1 id="yearName"></h1>
+      <button class="icon" id="prevY" aria-label="Voriges Jahr"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
+      <button class="icon" id="nextY" aria-label="Nächstes Jahr"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button>
+    </div>
+    <p class="lead" id="yearText"></p>
+    <div id="year"></div>
+  </section>
+
+  <section id="view-verlauf" hidden>
+    <h1 id="histTitle">Verlauf</h1>
+    <div id="histEmpty" class="lead" hidden>Sobald zwei Perioden eingetragen sind, erscheint hier deine Kurve. Ältere Perioden kannst du im Monat jederzeit nachtragen.</div>
+    <div id="hist">
+      <div class="seg" id="metric" role="group" aria-label="Was anzeigen"></div>
+      <div id="readout" aria-live="polite"></div>
+      <div id="chart"></div>
+      <div class="seg small" id="range" role="group" aria-label="Zeitraum"></div>
+      <div id="patterns"></div>
+      <h2>Zyklen</h2>
+      <div id="cycles"></div>
+    </div>
+  </section>
+</main>
+
+<nav class="tabs">
+  <button data-view="monat"><svg viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="15" rx="3"/><path d="M4 10h16M8 15h6"/></svg>Monat</button>
+  <button data-view="jahr"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="6.4" height="6.4" rx="1.6"/><rect x="13.6" y="4" width="6.4" height="6.4" rx="1.6"/><rect x="4" y="13.6" width="6.4" height="6.4" rx="1.6"/><rect x="13.6" y="13.6" width="6.4" height="6.4" rx="1.6"/></svg>Jahr</button>
+  <button data-view="verlauf"><svg viewBox="0 0 24 24"><path d="M4 16c3 0 3.5-8 7-8s3.500 6 5.500 6S19 11 20 9"/></svg>Verlauf</button>
+</nav>
+
+<div id="toast" role="status" hidden><span></span><button>Rückgängig</button></div>
+
+<dialog id="settings" aria-labelledby="setTitle">
+  <div class="dlghead"><h2 id="setTitle">Einstellungen</h2><button class="text" id="closeSettings">Fertig</button></div>
+  <label class="row"><span>Fruchtbare Tage anzeigen<small>Nur eine Schätzung, nicht zur Verhütung geeignet.</small></span><input type="checkbox" id="setFertile" role="switch"></label>
+  <div class="row"><span>Übliche Zykluslänge<small>Gilt, bis genug eigene Zyklen eingetragen sind.</small></span><div class="step" data-key="len"><button aria-label="Kürzer">−</button><output></output><button aria-label="Länger">+</button></div></div>
+  <div class="row"><span>Übliche Periodendauer</span><div class="step" data-key="dur"><button aria-label="Kürzer">−</button><output></output><button aria-label="Länger">+</button></div></div>
+  <button class="row act" id="ics"><span>Erinnerung in den iPhone-Kalender<small>Zwei Tage vor der nächsten Periode, mit neutralem Titel.</small></span></button>
+  <h3>Sicherung</h3>
+  <button class="row act" id="export"><span>Sicherung speichern<small id="lastBackup"></small></span></button>
+  <button class="row act" id="import"><span>Sicherung laden</span></button>
+  <input type="file" id="file" accept=".json,application/json" hidden>
+  <button class="row act danger" id="wipe"><span>Alle Einträge löschen</span></button>
+  <p class="fine">Alle Einträge bleiben auf diesem Gerät. Die App sendet sie nirgendwohin. Wird die App gelöscht, sind sie ohne Sicherung verloren. Vorhersagen sind Schätzungen und ersetzen keinen ärztlichen Rat.</p>
+</dialog>
+<script src="app.js"></script>
+</body>
+</html>
