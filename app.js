@@ -3,7 +3,10 @@
 const $ = id => document.getElementById(id);
 const KEY = 'kalender.v1';
 const DEMO = new URLSearchParams(location.search).has('demo');
-const SYM = { kraempfe:'Krämpfe', kopf:'Kopfschmerzen', ruecken:'Rückenschmerzen', brust:'Brustspannen', blaeh:'Blähbauch', muede:'Müdigkeit', schlaf:'Schlecht geschlafen', hunger:'Heißhunger', haut:'Unreine Haut', gereizt:'Schlechte Laune', uebel:'Übelkeit', schwindel:'Schwindel', bauch:'Verdauungsprobleme', ausfluss:'Ausfluss', antrieb:'Antriebslos', gut:'Gute Laune' };
+const SYM = { kraempfe:'Krämpfe', ruecken:'Rückenschmerzen', brust:'Brustspannen', blaeh:'Blähbauch', hunger:'Heißhunger', gereizt:'Schlechte Laune', uebel:'Übelkeit' };
+// Früher auswählbar: bereits Eingetragenes bleibt sichtbar und lässt sich entfernen, wird aber nicht mehr angeboten
+const OLD = { kopf:'Kopfschmerzen', muede:'Müdigkeit', schlaf:'Schlecht geschlafen', haut:'Unreine Haut', schwindel:'Schwindel', bauch:'Verdauungsprobleme', ausfluss:'Ausfluss', antrieb:'Antriebslos', gut:'Gute Laune' };
+const NAME = { ...SYM, ...OLD };
 const FLOW = ['Leicht', 'Mittel', 'Stark'];
 
 /* ---- Datum: Tage als ganze Zahlen (UTC), dadurch keine Sommerzeit-Fehler ---- */
@@ -29,7 +32,7 @@ function clean(o) {
     const e = {};
     if (v.p) e.p = 1;
     if (v.p && [1, 2, 3].includes(v.flow)) e.flow = v.flow;
-    if (Array.isArray(v.sym)) { const s = [...new Set(v.sym)].filter(x => Object.hasOwn(SYM, x)); if (s.length) e.sym = s; }
+    if (Array.isArray(v.sym)) { const s = [...new Set(v.sym)].filter(x => Object.hasOwn(NAME, x)); if (s.length) e.sym = s; }
     if (typeof v.note === 'string' && v.note) e.note = v.note.slice(0, 500);
     if (Object.keys(e).length) r.days[k] = e;
   }
@@ -63,8 +66,8 @@ function demo() {
   const add = (n, x) => { if (n > t) return; const e = r.days[iso(n)] ||= {}; e.sym = [...new Set([...(e.sym || []), x])]; };
   for (let i = 0; i < L.length; i++) {
     for (let k = 0; k < D[i]; k++) Object.assign(r.days[iso(s + k)] ||= {}, { p: 1, flow: k === 0 ? 2 : k < 3 ? 3 : k === D[i] - 1 ? 1 : 2 });
-    add(s, 'kraempfe'); if (i % 3) add(s + 1, 'kraempfe'); if (i % 2) add(s + 1, 'muede');
-    if (i % 4 !== 3) add(s - 3, 'hunger'); if (i % 3 !== 2) add(s - 2, 'schlaf'); if (i % 5 !== 4) { add(s - 3, 'gereizt'); add(s - 2, 'gereizt'); } if (i % 2) add(s + 13, 'gut');
+    add(s, 'kraempfe'); if (i % 3) add(s + 1, 'kraempfe'); if (i % 2) add(s + 1, 'ruecken');
+    if (i % 4 !== 3) add(s - 3, 'hunger'); if (i % 3 !== 2) add(s - 2, 'brust'); if (i % 5 !== 4) { add(s - 3, 'gereizt'); add(s - 2, 'gereizt'); }
     s -= L[i];
   }
   r.intro = true; Object.assign(r.set, { born: 1992, cm: 170, kg: 65 });
@@ -253,12 +256,13 @@ function day() {
   const t = $('dayToggle'); t.hidden = !ok; t.textContent = e.p ? 'Entfernen' : 'Periode'; t.classList.toggle('on', !!e.p);
   t.setAttribute('aria-label', e.p ? 'Periode an diesem Tag entfernen' : 'Periode an diesem Tag eintragen');
   const hh = hintsFor(sel); $('dayHint').hidden = !hh.length || sel === A.t; $('dayHint').textContent = hh.length ? 'Könnte auftreten: ' + names(hh) + '.' : '';
-  const extra = (e.sym || []).map(k => SYM[k]).slice(0, 2).join(', '); if (ok && extra && !open) $('daySub').textContent += (cd ? ', ' : ', ') + extra + (e.sym.length > 2 ? ' …' : '');
+  const extra = (e.sym || []).map(k => NAME[k]).slice(0, 2).join(', '); if (ok && extra && !open) $('daySub').textContent += (cd ? ', ' : ', ') + extra + (e.sym.length > 2 ? ' …' : '');
   $('grip').hidden = !ok; $('dayBody').hidden = !ok; $('flowWrap').hidden = !e.p;
   [...$('flow').children].forEach((b, i) => b.setAttribute('aria-pressed', e.flow === i + 1));
-  [...$('sym').children].forEach(b => b.setAttribute('aria-pressed', !!e.sym?.includes(b.dataset.k)));
+  mark('sym', e);
   if (document.activeElement !== $('note')) $('note').value = e.note || '';
 }
+const mark = (id, e) => { for (const b of $(id).children) { const on = !!e.sym?.includes(b.dataset.k); b.setAttribute('aria-pressed', on); b.hidden = b.dataset.k in OLD && !on; } };
 function edit(n, fn) {
   const k = iso(n), e = S.days[k] || {}; fn(e);
   if (!e.p) { delete e.p; delete e.flow; } if (!e.sym?.length) delete e.sym; if (!e.note) delete e.note; if (!e.flow) delete e.flow;
@@ -322,7 +326,7 @@ $('grid').addEventListener('click', ev => {
 
 $('dayToggle').onclick = () => { const b = JSON.stringify(S.days), was = isP(sel); edit(sel, e => { if (was) delete e.p; else e.p = 1; }); commit(); toast(was ? 'Periode entfernt' : 'Periode eingetragen', b); };
 FLOW.forEach((l, i) => { const b = document.createElement('button'); b.textContent = l; b.onclick = () => { edit(sel, e => { e.flow = e.flow === i + 1 ? 0 : i + 1; }); commit(); }; $('flow').append(b); });
-const chips = (id, target) => Object.entries(SYM).forEach(([k, l]) => { const b = document.createElement('button'); b.textContent = l; b.dataset.k = k; b.onclick = () => { edit(target(), e => { const s = new Set(e.sym || []); s.has(k) ? s.delete(k) : s.add(k); e.sym = [...s]; }); commit(); }; $(id).append(b); });
+const chips = (id, target) => Object.entries(NAME).forEach(([k, l]) => { const b = document.createElement('button'); b.textContent = l; b.hidden = k in OLD; b.dataset.k = k; b.onclick = () => { edit(target(), e => { const s = new Set(e.sym || []); s.has(k) ? s.delete(k) : s.add(k); e.sym = [...s]; }); commit(); }; $(id).append(b); });
 chips('sym', () => sel); chips('sym2', () => A.t - logDay);
 $('note').addEventListener('input', () => { edit(sel, e => { e.note = $('note').value; }); save(); month(true); });
 $('todayBtn').onclick = () => { sel = today(); const p = parts(sel); setOpen(false); day(); goTo(p.y, p.m, true); };
@@ -396,7 +400,7 @@ let logDay = 0;
 function symptoms() {
   const d = A.t - logDay, e = S.days[iso(d)] || {};
   for (const b of $('logDay').children) b.setAttribute('aria-pressed', +b.dataset.v === logDay);
-  for (const b of $('sym2').children) b.setAttribute('aria-pressed', !!e.sym?.includes(b.dataset.k));
+  mark('sym2', e);
   const n = A.c.filter(x => tracked(x.start)).length, F = $('forecast'); F.textContent = '';
   const add = (box, html, fn) => { const b = document.createElement('button'); b.className = 'fc'; b.innerHTML = html; b.onclick = fn; box.append(b); };
   const jump = x => () => { sel = x; const p = parts(x); show('monat'); goTo(p.y, p.m); day(); };
@@ -469,11 +473,11 @@ $('wipe').onclick = () => { if (!confirm('Alle Einträge auf diesem Gerät endg�
 /* ---- Benachrichtigungen ----
    Eine Web-App ohne Server darf auf dem iPhone keine geplanten Mitteilungen auslösen.
    Deshalb übergibt sie Termine mit Hinweis an den iPhone-Kalender, der sie auch bei geschlossener App meldet. */
-const low = s => s[0].toLowerCase() + s.slice(1), ADJ = ['schlaf', 'haut', 'gereizt', 'antrieb', 'gut'];
+const low = s => s[0].toLowerCase() + s.slice(1), ADJ = ['gereizt'];
 function events() {
   if (A.next === null || A.next <= A.t) return [];
   const quiet = S.set.discreet, out = [], by = {};
-  for (const p of A.pat) { if (p.k === 'gut') continue; const d = p.a >= 0 && A.last.start + p.a > A.t ? A.last.start + p.a : A.next + p.a; if (d > A.t) (by[d] ||= []).push(p); }
+  for (const p of A.pat) { const d = p.a >= 0 && A.last.start + p.a > A.t ? A.last.start + p.a : A.next + p.a; if (d > A.t) (by[d] ||= []).push(p); }
   for (const d in by) { const s = by[d].slice(0, 3).map(p => ADJ.includes(p.k) ? low(SYM[p.k]) : SYM[p.k]); out.push({ id: 'm', n: +d, on: true, title: quiet ? 'Schau kurz in deinen Kalender' : 'Heute ' + (s.length > 1 ? s.slice(0, -1).join(', ') + ' oder ' + s[s.length - 1] : s[0]) + '? Schau in deinen Kalender, vielleicht liegt es an deinen Tagen.' }); }
   out.push({ id: 'p', n: A.next, on: false, title: quiet ? 'Schau in deinen Kalender' : 'Deine Periode wird erwartet' });
   const at9 = e => e.on ? e.n : e.n - 2; return out.filter(e => at9(e) >= A.t).sort((a, b) => at9(a) - at9(b));
