@@ -17,7 +17,7 @@ body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 -apple-system,
   padding:env(safe-area-inset-top) 0 calc(76px + env(safe-area-inset-bottom));overscroll-behavior-y:none}
 main{max-width:520px;margin:0 auto;padding:14px 18px}
 h1,h2,h3,h4,p{margin:0}
-h1,h2,h3,button,.week,#grid,#year{font-family:var(--round)}
+h1,h2,h3,button,.week,.month,#year{font-family:var(--round)}
 h1{font-size:34px;line-height:1.1;font-weight:700;letter-spacing:-.01em}
 h2{font-size:20px;font-weight:650}
 h3{font-size:18px;font-weight:650}
@@ -38,12 +38,10 @@ svg{fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-lin
 .status{display:flex;justify-content:space-between;align-items:flex-start;min-height:74px}
 .status p{color:var(--soft);margin-top:4px;max-width:34ch}
 .nav{display:flex;align-items:center;margin:10px 0 2px -12px}
-.nav h2{min-width:158px;text-align:center}
-.nav .text{margin-left:auto}
 .nav.big{margin:0}.nav.big h1{flex:1}
-.week,#grid{display:grid;grid-template-columns:repeat(7,1fr);text-align:center}
+.week,.month{display:grid;grid-template-columns:repeat(7,1fr);text-align:center}
 .week{color:var(--soft);font-size:13px;padding:4px 0}
-#grid{touch-action:pan-y;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+.month{touch-action:pan-y;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
 #grid.dragging{cursor:grabbing}
 .d{height:50px;position:relative;font-size:18px;font-weight:500;display:block;width:100%;isolation:isolate}
 .d::before{content:"";position:absolute;z-index:-1;inset:5px 0}
@@ -154,3 +152,26 @@ input::placeholder{color:var(--soft);opacity:.65}
 #notice span{font-size:15px}
 #dayHint{color:var(--tint-ink);margin-top:10px}
 .k.m{width:8px;height:8px;border:1.5px solid var(--tint-line);border-radius:50%}
+.k.m.g{background:var(--soft);border-color:var(--soft)}
+dialog .legend{justify-content:flex-start;font-size:15px;gap:8px 18px}
+body.monat{height:100dvh;padding-bottom:calc(62px + env(safe-area-inset-bottom));overflow:hidden;display:flex;flex-direction:column}
+body.monat main{flex:1;min-height:0;width:100%;padding-bottom:0}
+#view-monat{height:100%;display:flex;flex-direction:column}
+#view-monat .status{min-height:0;flex:none}
+#view-monat .week{border-bottom:1px solid var(--line);margin-top:8px;flex:none}
+#wrap{flex:1;min-height:0;position:relative}
+#grid{height:100%;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;scrollbar-width:none;position:relative}
+#grid::-webkit-scrollbar{display:none}
+#grid h2{padding:20px 0 6px 4px}
+.month{padding-bottom:4px}
+#todayBtn{position:absolute;right:2px;bottom:10px;min-height:44px;padding:0 18px;border-radius:22px;background:var(--ink);color:var(--bg);font-weight:650}
+#hint{flex:none;padding:6px 0}
+#day{flex:none;margin:0 -18px;padding:0 18px 12px;background:var(--raise);border-top:1px solid var(--line);border-radius:20px 20px 0 0;box-shadow:0 -6px 20px rgba(74,44,53,.08);max-height:62%;display:flex;flex-direction:column}
+#grip{height:28px;display:grid;place-items:center;color:var(--soft);flex:none;width:100%}
+#grip svg{width:40px;height:12px;transition:transform .2s}
+#day.open #grip svg{transform:rotate(180deg)}
+#dayBody{overflow-y:auto;overscroll-behavior:contain;min-height:0}
+#dayBody h4:first-child{margin-top:12px}
+#day:not(.open) #dayBody{display:none}
+#day textarea{background:var(--bg)}
+#dayHint{margin-top:6px}

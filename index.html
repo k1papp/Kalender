@@ -39,20 +39,14 @@
 
     <div id="notice" hidden><b></b><span></span></div>
 
-    <div class="nav">
-      <button class="icon" id="prevM" aria-label="Voriger Monat"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
-      <h2 id="monthName" aria-live="polite"></h2>
-      <button class="icon" id="nextM" aria-label="Nächster Monat"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button>
-      <button class="text" id="todayBtn">Heute</button>
-    </div>
     <div class="week" aria-hidden="true"><span>Mo</span><span>Di</span><span>Mi</span><span>Do</span><span>Fr</span><span>Sa</span><span>So</span></div>
-    <div id="grid"></div>
-    <p id="hint">Zum Eintragen mit dem Finger über die Tage ziehen.</p>
-    <div class="legend" id="legend">
-      <span><i class="k p"></i>Periode</span><span><i class="k f"></i>Erwartet</span><span id="legFertile"><i class="k o"></i>Fruchtbar (geschätzt)</span><span id="legMaybe"><i class="k m"></i>Hinweis</span>
+    <div id="wrap">
+      <div id="grid"></div>
+      <button id="todayBtn" hidden>Heute</button>
     </div>
-
+    <p id="hint">Seitwärts ziehen, um die Periode einzutragen.</p>
     <div id="day">
+      <button id="grip" aria-controls="dayBody"><svg viewBox="0 0 40 12"><path d="M8 8l12-5 12 5"/></svg></button>
       <div class="dayhead">
         <div><h3 id="dayTitle"></h3><p id="daySub"></p></div>
         <button id="dayToggle" class="pill"></button>
@@ -109,6 +103,8 @@
   <h3>Erinnerungen</h3>
   <label class="row"><span>Klartext in Erinnerungen<small>Aus: Auf dem Sperrbildschirm steht nur „Kalender“.</small></span><input type="checkbox" id="setPlain" role="switch"></label>
   <button class="row act" id="ics"><span>In den iPhone-Kalender übernehmen<small id="icsText"></small></span></button>
+  <h3>Zeichen im Kalender</h3>
+  <div class="legend"><span><i class="k p"></i>Periode</span><span><i class="k f"></i>Periode erwartet</span><span><i class="k o"></i>Fruchtbar (geschätzt)</span><span><i class="k m g"></i>Eigener Eintrag</span><span><i class="k m"></i>Hinweis aus deinen Mustern</span></div>
   <h3>Sicherung</h3>
   <button class="row act" id="export"><span>Sicherung speichern<small id="lastBackup"></small></span></button>
   <button class="row act" id="import"><span>Sicherung laden</span></button>

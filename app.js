@@ -174,33 +174,55 @@ function status() {
   if (H.length) { N.children[0].textContent = when2 + ': ' + names(H.slice(0, 3)); const w = when(H[0]); N.children[1].textContent = (H.length > 1 ? SYM[H[0].k] + ' hattest' : 'Das hattest') + ' du bei ' + H[0].n + ' der letzten ' + H[0].of + ' Zyklen ' + w + '.'; }
   $('statusBig').textContent = big; $('statusText').textContent = txt;
 }
-let cells = [], first = 0;
-function gridStart(y, m) { const a = num(y, m, 1); return a - parts(a).w; }
-function month() {
-  const { y, m } = cur, a = num(y, m, 1), z = num(y, m + 1, 0);
-  first = gridStart(y, m);
-  const rows = Math.ceil((z - first + 1) / 7), g = $('grid');
-  $('monthName').textContent = fmt(a, { month: 'long', year: 'numeric' });
-  $('todayBtn').hidden = y === parts(A.t).y && m === parts(A.t).m && sel === A.t;
-  if (g.children.length !== rows * 7) {
-    g.textContent = '';
-    for (let i = 0; i < rows * 7; i++) { const b = document.createElement('button'); b.innerHTML = '<span class="n"></span><span class="dot"></span>'; g.append(b); }
+/* Durchgehende Liste aller Monate; gescrollt wird senkrecht */
+let cells = new Map(), blocks = [], lo = 0, hi = -1, open = false;
+const G = $('grid'), idx = (y, m) => y * 12 + m;
+function build() {
+  const p = parts(A.t), now = idx(p.y, p.m), f = A.c.length ? parts(A.c[0].start) : p, want = idx(cur.y, cur.m);
+  const a = Math.min(now - 24, idx(f.y, f.m), want), z = Math.max(now + 12, want);
+  if (a >= lo && z <= hi) return false;
+  lo = Math.min(a, hi < 0 ? a : lo); hi = Math.max(z, hi); G.textContent = ''; cells = new Map(); blocks = [];
+  for (let k = lo; k <= hi; k++) {
+    const y = Math.floor(k / 12), m = k % 12, s = document.createElement('section'), t = document.createElement('h2'), g = document.createElement('div');
+    const first = num(y, m, 1), last = num(y, m + 1, 0);
+    t.textContent = fmt(first, { month: 'long', year: 'numeric' }); g.className = 'month';
+    for (let n = first; n <= last; n++) {
+      const b = document.createElement('button'); b.innerHTML = '<span class="n"></span><span class="dot"></span>';
+      b.firstChild.textContent = parts(n).d; b.dataset.n = n; if (n === first) b.style.gridColumnStart = parts(n).w + 1;
+      g.append(b); cells.set(n, b);
+    }
+    s.append(t, g); G.append(s); blocks.push({ k, s, first, last });
   }
-  cells = [...g.children];
-  cells.forEach((b, i) => {
-    const n = first + i; paint(b, n, 'd');
-    b.dataset.n = n;
-    b.classList.toggle('out', n < a || n > z);
-    b.classList.toggle('sel', n === sel);
-    b.firstChild.textContent = parts(n).d;
-    const e = S.days[iso(n)];
-    const own = !!(e && (e.sym || e.note)), maybe = !own && n !== A.t && !!hintsFor(n).length; b.lastChild.hidden = !own && !maybe; b.lastChild.className = 'dot' + (maybe ? ' maybe' : '');
-    b.setAttribute('aria-label', fmt(n, { weekday: 'long', day: 'numeric', month: 'long' }) + (isP(n) ? ', Periode' : A.f.has(n) ? ', Periode erwartet' : '') + (n === A.t ? ', heute' : ''));
-    b.setAttribute('aria-pressed', n === sel);
-  });
-  $('hint').hidden = S.hintDone;
-  $('legFertile').hidden = !fertileOn(); $('legMaybe').hidden = !A.pat.length;
+  return true;
 }
+function month(visible) {
+  if (build()) visible = false;
+  const top = G.scrollTop - 50, end = top + G.clientHeight + 100;
+  for (const x of blocks) {
+    if (visible && (x.s.offsetTop > end || x.s.offsetTop + x.s.offsetHeight < top)) continue;
+    for (let n = x.first; n <= x.last; n++) {
+      const b = cells.get(n), e = S.days[iso(n)], own = !!(e && (e.sym || e.note)), maybe = !own && n !== A.t && !!hintsFor(n).length;
+      paint(b, n, 'd'); b.classList.toggle('sel', n === sel);
+      b.lastChild.hidden = !own && !maybe; b.lastChild.className = 'dot' + (maybe ? ' maybe' : '');
+      b.setAttribute('aria-label', fmt(n, { weekday: 'long', day: 'numeric', month: 'long' }) + (isP(n) ? ', Periode' : A.f.has(n) ? ', Periode erwartet' : '') + (n === A.t ? ', heute' : ''));
+      b.setAttribute('aria-pressed', n === sel);
+    }
+  }
+  $('hint').hidden = S.hintDone;
+}
+let auto = 0;
+const quiet = () => { auto = Date.now() + 700; };
+/** Monat oben anzeigen (smooth nur bei „Heute“) */
+function goTo(y, m, smooth) { cur = { y, m }; month(); const x = blocks.find(q => q.k === idx(y, m)); quiet(); G.scrollTo({ top: x.s.offsetTop, behavior: smooth && !matchMedia('(prefers-reduced-motion: reduce)').matches ? 'smooth' : 'auto' }); const q = parts(sel); if (!smooth && q.y === y && q.m === m) reveal(); setTimeout(onScroll, 50); }
+/** Gewählten Tag über dem geöffneten Tagesbereich sichtbar halten */
+function reveal() { const b = cells.get(sel); if (!b) return; const r = b.getBoundingClientRect(), g = G.getBoundingClientRect(); if (r.bottom > g.bottom - 6) { quiet(); G.scrollTop += r.bottom - g.bottom + 14; } else if (r.top < g.top) { quiet(); G.scrollTop -= g.top - r.top + 14; } }
+function onScroll() {
+  const y = G.scrollTop + 60, x = blocks.find(q => q.s.offsetTop + q.s.offsetHeight > y); if (x) cur = { y: Math.floor(x.k / 12), m: x.k % 12 };
+  const b = cells.get(A.t); if (b) { const r = b.getBoundingClientRect(), g = G.getBoundingClientRect(); $('todayBtn').hidden = open || (r.bottom > g.top + 20 && r.top < g.bottom - 20); }
+}
+G.addEventListener('scroll', () => { onScroll(); if (open && Date.now() > auto && document.activeElement !== $('note')) setOpen(false); }, { passive: true });
+function setOpen(v) { open = v && canEdit(sel); quiet(); $('day').classList.toggle('open', open); $('grip').setAttribute('aria-expanded', open); $('grip').setAttribute('aria-label', open ? 'Tagesdetails schließen' : 'Tagesdetails öffnen'); $('grip').hidden = !canEdit(sel); onScroll(); if (open) reveal(); }
+$('grip').onclick = () => setOpen(!open);
 function paint(b, n, base) {
   const p = isP(n), f = !p && A.f.has(n), same = p ? isP : x => !isP(x) && A.f.has(x);
   b.className = base + (p ? ' p' : f ? ' f' : fertileOn() && A.o.has(n) ? ' o' : '');
@@ -215,7 +237,8 @@ function day() {
   const t = $('dayToggle'); t.hidden = !ok; t.textContent = e.p ? 'Entfernen' : 'Periode'; t.classList.toggle('on', !!e.p);
   t.setAttribute('aria-label', e.p ? 'Periode an diesem Tag entfernen' : 'Periode an diesem Tag eintragen');
   const hh = hintsFor(sel); $('dayHint').hidden = !hh.length || sel === A.t; $('dayHint').textContent = hh.length ? 'Könnte auftreten: ' + names(hh) + '.' : '';
-  $('dayBody').hidden = !ok; $('flowWrap').hidden = !e.p;
+  const extra = (e.sym || []).map(k => SYM[k]).slice(0, 2).join(', '); if (ok && extra && !open) $('daySub').textContent += (cd ? ', ' : ', ') + extra + (e.sym.length > 2 ? ' …' : '');
+  $('grip').hidden = !ok; $('dayBody').hidden = !ok; $('flowWrap').hidden = !e.p;
   [...$('flow').children].forEach((b, i) => b.setAttribute('aria-pressed', e.flow === i + 1));
   [...$('sym').children].forEach(b => b.setAttribute('aria-pressed', !!e.sym?.includes(b.dataset.k)));
   if (document.activeElement !== $('note')) $('note').value = e.note || '';
@@ -228,18 +251,22 @@ function edit(n, fn) {
 
 /* ---- Ziehen: freie Tage = eintragen, bestehende Periode = Anfang/Ende verschieben ---- */
 let drag = null, noClick = false;
-const at = ev => { const r = $('grid').getBoundingClientRect(), c = Math.floor((ev.clientX - r.left) / r.width * 7), w = Math.floor((ev.clientY - r.top) / r.height * (cells.length / 7)); return first + Math.min(6, Math.max(0, c)) + 7 * Math.min(cells.length / 7 - 1, Math.max(0, w)); };
+/** Tag unter dem Finger; zwischen den Monaten gilt der letzte bekannte Tag */
+const at = ev => { const r = G.getBoundingClientRect(), x = Math.min(r.right - 4, Math.max(r.left + 4, ev.clientX)), y = Math.min(r.bottom - 4, Math.max(r.top + 4, ev.clientY)); const b = document.elementFromPoint(x, y)?.closest?.('.d'); return b ? +b.dataset.n : drag ? drag.last : null; };
 $('grid').addEventListener('pointerdown', ev => {
   if (!ev.isPrimary || ev.button) return;
   noClick = false;
-  const n = at(ev); let a = n, b = n; const p = isP(n);
+  drag = null; const n = at(ev); if (n === null) return; let a = n, b = n; const p = isP(n);
   if (p) { while (isP(a - 1)) a--; while (isP(b + 1)) b++; }
   drag = { n, x: ev.clientX, y: ev.clientY, on: false, before: JSON.stringify(S.days), p, a, b, end: p && n - a >= b - n, start: p && n - a < b - n, last: n };
 });
 $('grid').addEventListener('pointermove', ev => {
   if (!drag || !ev.isPrimary) return;
   if (!drag.on) {
-    if (Math.abs(ev.clientX - drag.x) < 9 && at(ev) === drag.n) return;
+    // Die erste Richtung entscheidet: seitwärts = eintragen, senkrecht = scrollen
+    const dx = Math.abs(ev.clientX - drag.x), dy = Math.abs(ev.clientY - drag.y);
+    if (Math.max(dx, dy) < 8) return;
+    if (dx < dy * 1.2) { drag = null; return; }
     drag.on = true; $('grid').classList.add('dragging');
     try { $('grid').setPointerCapture(ev.pointerId); } catch {}
   }
@@ -255,7 +282,7 @@ $('grid').addEventListener('pointermove', ev => {
   if (drag.p) for (let i = drag.a; i <= drag.b; i++) if (i < lo || i > hi) edit(i, e => { delete e.p; });
   for (let i = lo; i <= hi; i++) edit(i, e => { e.p = 1; });
   drag.lo = lo; drag.hi = hi;
-  study(); status(); month();
+  study(); status(); month(true);
 });
 function finish(ev, cancel) {
   if (!drag) return; const d = drag; drag = null; $('grid').classList.remove('dragging');
@@ -274,16 +301,14 @@ $('grid').addEventListener('contextmenu', e => e.preventDefault());
 $('grid').addEventListener('click', ev => {
   if (noClick) { noClick = false; return; }
   const b = ev.target.closest('.d'); if (!b) return;
-  $('note').blur(); sel = +b.dataset.n; render();
+  $('note').blur(); const same = +b.dataset.n === sel; sel = +b.dataset.n; status(); month(true); day(); setOpen(same ? !open : true); day();
 });
 
 $('dayToggle').onclick = () => { const b = JSON.stringify(S.days), was = isP(sel); edit(sel, e => { if (was) delete e.p; else e.p = 1; }); commit(); toast(was ? 'Periode entfernt' : 'Periode eingetragen', b); };
 FLOW.forEach((l, i) => { const b = document.createElement('button'); b.textContent = l; b.onclick = () => { edit(sel, e => { e.flow = e.flow === i + 1 ? 0 : i + 1; }); commit(); }; $('flow').append(b); });
 Object.entries(SYM).forEach(([k, l]) => { const b = document.createElement('button'); b.textContent = l; b.dataset.k = k; b.onclick = () => { edit(sel, e => { const s = new Set(e.sym || []); s.has(k) ? s.delete(k) : s.add(k); e.sym = [...s]; }); commit(); }; $('sym').append(b); });
-$('note').addEventListener('input', () => { edit(sel, e => { e.note = $('note').value; }); save(); month(); });
-const go = d => { const p = parts(num(cur.y, cur.m + d, 1)); cur = { y: p.y, m: p.m }; month(); };
-$('prevM').onclick = () => go(-1); $('nextM').onclick = () => go(1);
-$('todayBtn').onclick = () => { sel = today(); const p = parts(sel); cur = { y: p.y, m: p.m }; render(); };
+$('note').addEventListener('input', () => { edit(sel, e => { e.note = $('note').value; }); save(); month(true); });
+$('todayBtn').onclick = () => { sel = today(); const p = parts(sel); setOpen(false); day(); goTo(p.y, p.m, true); };
 
 /* ---- Jahr ---- */
 function yearView() {
@@ -297,7 +322,7 @@ function yearView() {
     b.innerHTML = '<b>' + fmt(a, { month: 'long' }) + '</b>';
     b.setAttribute('aria-label', fmt(a, { month: 'long', year: 'numeric' }) + ' öffnen');
     for (let i = a; i <= z; i++) { const c = document.createElement('i'); paint(c, i, ''); c.classList.remove('o'); c.textContent = parts(i).d; if (i === a) c.style.gridColumnStart = parts(a).w + 1; s.append(c); }
-    b.append(s); b.onclick = () => { cur = { y: year, m }; show('monat'); }; Y.append(b);
+    b.append(s); b.onclick = () => { show('monat'); goTo(year, m); }; Y.append(b);
   }
 }
 $('prevY').onclick = () => { year--; yearView(); }; $('nextY').onclick = () => { year++; yearView(); };
@@ -361,12 +386,12 @@ function cycles(full) {
     const w = Math.min(100, x.len / max * 100);
     b.innerHTML = `<span>${fmt(x.start, { day: 'numeric', month: 'short', year: '2-digit' })}</span><span class="bar" style="width:${w}%"><i style="width:${Math.min(100, x.dur / x.len * 100)}%"></i></span><em>${days(x.len)}</em>`;
     b.setAttribute('aria-label', 'Zyklus ab ' + dm(x.start) + ', ' + days(x.len) + ', davon Periode ' + days(x.dur));
-    b.onclick = () => { sel = x.start; const p = parts(sel); cur = { y: p.y, m: p.m }; show('monat'); }; R.append(b);
+    b.onclick = () => { sel = x.start; const p = parts(sel); show('monat'); goTo(p.y, p.m); day(); }; R.append(b);
   });
 }
 
 /* ---- Navigation, Meldungen ---- */
-function show(v) { view = v; for (const x of ['monat', 'jahr', 'verlauf']) $('view-' + x).hidden = x !== v; for (const b of document.querySelectorAll('.tabs button')) b.dataset.view === v ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'); hideToast(); scrollTo(0, 0); render(); }
+function show(v) { const { y, m } = cur; view = v; for (const x of ['monat', 'jahr', 'verlauf']) $('view-' + x).hidden = x !== v; for (const b of document.querySelectorAll('.tabs button')) b.dataset.view === v ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'); document.body.classList.toggle('monat', v === 'monat'); hideToast(); scrollTo(0, 0); render(); if (v === 'monat') { setOpen(false); goTo(y, m); } }
 document.querySelectorAll('.tabs button').forEach(b => { b.onclick = () => { if (b.dataset.view === 'jahr') year = cur.y; show(b.dataset.view); }; });
 let tt; const hideToast = () => { $('toast').hidden = true; };
 function toast(msg, before) {
@@ -421,7 +446,7 @@ function openIntro(justMe) {
   $('me').hidden = false; $('past').hidden = true; intro.showModal();
 }
 function step2() { $('rows').textContent = ''; addRow(); $('me').hidden = true; $('past').hidden = false; intro.scrollTop = 0; }
-function endIntro() { S.intro = true; sel = today(); const p = parts(sel); cur = { y: p.y, m: p.m }; intro.close(); commit(); }
+function endIntro() { S.intro = true; sel = today(); const p = parts(sel); cur = { y: p.y, m: p.m }; intro.close(); commit(); goTo(p.y, p.m); }
 $('me').onsubmit = e => {
   e.preventDefault(); const v = {}, name = { born: 'Geburtsjahr', cm: 'Größe', kg: 'Gewicht', len: 'Zyklus' };
   for (const [k, lo, hi] of LIMITS) {
@@ -465,7 +490,7 @@ let seen = false; try { seen = sessionStorage.getItem('install') === '1'; } catc
 $('install').hidden = DEMO || standalone || seen || !/iPhone|iPad/.test(navigator.userAgent);
 $('installClose').onclick = () => { $('install').hidden = true; if (!S.intro) openIntro(false); try { sessionStorage.setItem('install', '1'); } catch {} };
 // Nach Mitternacht oder beim Zurückkehren den heutigen Tag neu setzen
-document.addEventListener('visibilitychange', () => { if (!document.hidden && today() !== lastToday) { lastToday = today(); sel = lastToday; const p = parts(sel); cur = { y: p.y, m: p.m }; study(); render(); } });
+document.addEventListener('visibilitychange', () => { if (!document.hidden && today() !== lastToday) { lastToday = today(); sel = lastToday; const p = parts(sel); study(); render(); if (view === 'monat') goTo(p.y, p.m); } });
 addEventListener('resize', () => { if (view === 'verlauf') history(); });
 navigator.storage?.persist?.().catch(() => {});
 if ('serviceWorker' in navigator && location.protocol === 'https:' || location.hostname === 'localhost') navigator.serviceWorker?.register('sw.js').catch(() => {});
