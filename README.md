@@ -4,6 +4,7 @@ Ein schlichter Periodenkalender als Web-App für das iPhone.
 
 - Mit dem Finger über die Tage ziehen, um eine Periode einzutragen
 - Vorhersage, Jahresansicht und Verlaufskurve
+- Vorhersage aus den eigenen Zyklen, anfangs gestützt auf Studiendaten zu Alter und BMI
 - Beschwerden und Notizen pro Tag
 - Funktioniert ohne Internet
 - Alle Einträge bleiben auf dem Gerät. Es gibt keinen Server, kein Konto und kein Tracking.

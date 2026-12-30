@@ -22,7 +22,7 @@
 <div id="demo" class="banner" hidden>Beispieldaten. Hier wird nichts gespeichert.</div>
 <div id="install" class="banner" hidden>
   <p><b>Zuerst installieren, dann eintragen.</b> Tippe in Safari auf „Teilen“ und dann auf „Zum Home-Bildschirm“. Öffne die App danach immer über das Symbol.</p>
-  <button id="installClose">Verstanden</button>
+  <button id="installClose">Hier testen</button>
 </div>
 
 <main>
@@ -85,6 +85,8 @@
       <div id="patterns"></div>
       <h2>Zyklen</h2>
       <div id="cycles"></div>
+      <h2>So entsteht die Vorhersage</h2>
+      <p class="lead" id="method"></p>
     </div>
   </section>
 </main>
@@ -100,8 +102,7 @@
 <dialog id="settings" aria-labelledby="setTitle">
   <div class="dlghead"><h2 id="setTitle">Einstellungen</h2><button class="text" id="closeSettings">Fertig</button></div>
   <label class="row"><span>Fruchtbare Tage anzeigen<small>Nur eine Schätzung, nicht zur Verhütung geeignet.</small></span><input type="checkbox" id="setFertile" role="switch"></label>
-  <div class="row"><span>Übliche Zykluslänge<small>Gilt, bis genug eigene Zyklen eingetragen sind.</small></span><div class="step" data-key="len"><button aria-label="Kürzer">−</button><output></output><button aria-label="Länger">+</button></div></div>
-  <div class="row"><span>Übliche Periodendauer</span><div class="step" data-key="dur"><button aria-label="Kürzer">−</button><output></output><button aria-label="Länger">+</button></div></div>
+  <button class="row act" id="about"><span>Angaben zu dir<small>Alter, Größe, Gewicht und üblicher Zyklus</small></span></button>
   <button class="row act" id="ics"><span>Erinnerung in den iPhone-Kalender<small>Zwei Tage vor der nächsten Periode, mit neutralem Titel.</small></span></button>
   <h3>Sicherung</h3>
   <button class="row act" id="export"><span>Sicherung speichern<small id="lastBackup"></small></span></button>
@@ -109,6 +110,27 @@
   <input type="file" id="file" accept=".json,application/json" hidden>
   <button class="row act danger" id="wipe"><span>Alle Einträge löschen</span></button>
   <p class="fine">Alle Einträge bleiben auf diesem Gerät. Die App sendet sie nirgendwohin. Wird die App gelöscht, sind sie ohne Sicherung verloren. Vorhersagen sind Schätzungen und ersetzen keinen ärztlichen Rat.</p>
+</dialog>
+<dialog id="intro" aria-labelledby="introTitle">
+  <form id="me" novalidate>
+    <h2 id="introTitle">Über dich</h2>
+    <p class="lead">Damit wird die erste Vorhersage genauer. Alles ist freiwillig und bleibt auf diesem Gerät.</p>
+    <label class="row"><span>Geburtsjahr</span><input id="iBorn" type="text" inputmode="numeric" maxlength="4" placeholder="1990"></label>
+    <label class="row"><span>Größe in cm</span><input id="iCm" type="text" inputmode="numeric" maxlength="3" placeholder="170"></label>
+    <label class="row"><span>Gewicht in kg</span><input id="iKg" type="text" inputmode="decimal" maxlength="5" placeholder="65"></label>
+    <label class="row"><span>Üblicher Zyklus in Tagen<small>Leer lassen, wenn du es nicht weißt.</small></span><input id="iLen" type="text" inputmode="numeric" maxlength="2" placeholder="28"></label>
+    <label class="row"><span>Ich verhüte hormonell<small>Dann zeigt die App keine fruchtbaren Tage.</small></span><input type="checkbox" id="iHorm" role="switch"></label>
+    <p class="err" id="meErr" role="alert"></p>
+    <div class="foot"><button type="button" class="text" id="meSkip">Überspringen</button><button class="pill" id="meNext">Weiter</button></div>
+  </form>
+  <form id="past" novalidate hidden>
+    <h2>Deine letzten Perioden</h2>
+    <p class="lead">Ab zwei Perioden rechnet die App mit deinem eigenen Rhythmus. Ungefähre Daten reichen.</p>
+    <div id="rows"></div>
+    <button type="button" class="text" id="addRow">Weitere Periode hinzufügen</button>
+    <p class="err" id="pastErr" role="alert"></p>
+    <div class="foot"><button type="button" class="text" id="pastSkip">Überspringen</button><button class="pill">Fertig</button></div>
+  </form>
 </dialog>
 <script src="app.js"></script>
 </body>

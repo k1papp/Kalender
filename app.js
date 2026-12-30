@@ -18,7 +18,8 @@ const span = (a, b) => a === b ? dm(a) : parts(a).m === parts(b).m ? parts(a).d 
 const days = n => n + (n === 1 ? ' Tag' : ' Tage');
 
 /* ---- Speicher ---- */
-const fresh = () => ({ v: 1, days: {}, set: { len: 28, dur: 5, fertile: true }, backup: null, hintDone: false });
+const LIMITS = [['len', 18, 60], ['born', 1940, new Date().getFullYear() - 9], ['cm', 120, 220], ['kg', 30, 250]];
+const fresh = () => ({ v: 1, days: {}, set: { len: null, dur: 5, fertile: true, born: null, cm: null, kg: null, horm: false }, backup: null, hintDone: false, intro: false });
 /** Prüft und bereinigt geladene Daten; wirft bei fremden Dateien. */
 function clean(o) {
   if (!o || o.v !== 1 || typeof o.days !== 'object' || !o.days) throw new Error('format');
@@ -33,8 +34,8 @@ function clean(o) {
     if (Object.keys(e).length) r.days[k] = e;
   }
   const s = o.set || {};
-  if (Number.isInteger(s.len) && s.len >= 18 && s.len <= 60) r.set.len = s.len;
-  if (Number.isInteger(s.dur) && s.dur >= 1 && s.dur <= 12) r.set.dur = s.dur;
+  for (const [k, lo, hi] of LIMITS) if (typeof s[k] === 'number' && s[k] >= lo && s[k] <= hi) r.set[k] = s[k];
+  r.set.horm = s.horm === true; r.intro = !!o.intro;
   r.set.fertile = s.fertile !== false;
   r.backup = typeof o.backup === 'string' ? o.backup : null;
   r.hintDone = !!o.hintDone;
@@ -66,25 +67,44 @@ function demo() {
     if (i % 4 !== 3) add(s - 3, 'hunger'); if (i % 3 !== 2) add(s - 2, 'schlaf'); if (i % 2) add(s + 13, 'gut');
     s -= L[i];
   }
-  r.hintDone = false;
+  r.intro = true; Object.assign(r.set, { born: 1992, cm: 170, kg: 65 });
   return r;
 }
 
-/* ---- Auswertung ---- */
+/* ---- Auswertung ----
+   Startwert aus Studiendaten: Apple Women's Health Study, 165.668 Zyklen (Li et al., npj Digit Med 2023; Tabellen: hsph.harvard.edu).
+   Er zählt wie zwei Zyklen (eigene Festlegung), eigene Zyklen verdrängen ihn also schnell. */
+const PRIOR_N = 2;
+const AGE = [[20, 30.37, 5.33], [25, 30.17, 5.07], [30, 29.86, 4.70], [35, 29.31, 4.28], [40, 28.74, 3.79], [45, 28.25, 3.99], [50, 28.41, 5.42], [999, 30.76, 11.19]];
+const BMI = [[18.5, 0.03], [25, 0], [30, 0.26], [35, 0.54], [40, 0.75], [999, 1.54]]; // Abstand zu 28,90 Tagen
+const LUTEAL = 13; // gerundet; Bull et al. 2019: im Mittel 12,4 Tage
+function prior() {
+  const { born, cm, kg, len, horm } = S.set, row = born ? AGE.find(a => new Date().getFullYear() - born < a[0]) : null;
+  const sd = row && !horm ? row[2] : 4;
+  if (len) return { len, sd, src: 'own' };
+  if (horm) return { len: 28, sd, src: 'horm' };
+  return { len: (row ? row[1] : 28.7) + (cm && kg ? BMI.find(b => kg / (cm / 100) ** 2 < b[0])[1] : 0), sd, src: row ? 'age' : 'avg' };
+}
+const fertileOn = () => S.set.fertile && !S.set.horm;
 const isP = n => !!S.days[iso(n)]?.p;
 function analyse() {
   const t = today(), P = Object.keys(S.days).filter(k => S.days[k].p).map(un).sort((a, b) => a - b);
   const c = [];
   // Lücken bis zu zwei Tagen gehören noch zur selben Periode
   for (const n of P) { const l = c[c.length - 1]; if (l && n - l.end <= 3) l.end = n; else c.push({ start: n, end: n }); }
-  c.forEach((x, i) => { x.dur = x.end - x.start + 1; x.len = c[i + 1] ? c[i + 1].start - x.start : null; x.ok = x.len !== null && x.len >= 15 && x.len <= 60; });
+  c.forEach((x, i) => { x.dur = x.end - x.start + 1; x.len = c[i + 1] ? c[i + 1].start - x.start : null; });
+  // Fast doppelt so lange Zyklen deuten auf eine vergessene Eintragung hin und zählen nicht mit
+  const all = c.filter(x => x.len !== null && x.len >= 15 && x.len <= 60).map(x => x.len).sort((a, b) => a - b), med = all[all.length >> 1];
+  c.forEach(x => { x.ok = x.len !== null && x.len >= 15 && x.len <= 60 && (all.length < 3 || x.len < med * 1.7); });
   const last = c[c.length - 1];
   const ongoing = !!last && last.end >= t - 1;
-  const mean = a => a.reduce((x, y) => x + y, 0) / a.length;
+  const sum = a => a.reduce((x, y) => x + y, 0);
   const L = c.filter(x => x.ok).slice(-6).map(x => x.len), D = c.filter(x => !(x === last && ongoing)).slice(-6).map(x => x.dur);
-  const len = L.length ? Math.round(mean(L)) : S.set.len, dur = D.length ? Math.round(mean(D)) : S.set.dur;
-  const spread = L.length >= 3 ? Math.max(1, Math.round(Math.sqrt(mean(L.map(x => (x - mean(L)) ** 2))))) : null;
-  const r = { t, c, last, ongoing, len, dur, spread, next: null, late: 0, stale: false, f: new Set(), o: new Set(), ovu: new Set() };
+  const pr = prior(), own = L.length;
+  const exact = (pr.len * PRIOR_N + sum(L)) / (PRIOR_N + own), len = Math.round(exact), dur = D.length ? Math.round(sum(D) / D.length) : S.set.dur;
+  const m = own ? sum(L) / own : 0;
+  const spread = Math.max(1, Math.round(Math.sqrt((pr.sd ** 2 * PRIOR_N + sum(L.map(x => (x - m) ** 2))) / (PRIOR_N + own))));
+  const r = { t, c, last, ongoing, len, exact, own, pr, dur, spread, next: null, late: 0, stale: false, f: new Set(), o: new Set() };
   if (!last) return r;
   if (t - last.start > len + 60) { r.stale = true; return r; }
   const due = last.start + len;
@@ -92,8 +112,8 @@ function analyse() {
   if (ongoing) for (let n = Math.max(last.end + 1, t); n < last.start + dur; n++) r.f.add(n);
   for (let s = r.next, k = 0; s < t + 400; s += len, k++) {
     for (let i = 0; i < dur; i++) r.f.add(s + i);
-    const ov = (k ? s : due) - 14;
-    for (let i = ov - 5; i <= ov; i++) if (i > last.end) r.o.add(i);
+    const ov = (k ? s : due) - LUTEAL;
+    for (let i = ov - 5; i <= ov + 1; i++) if (i > last.end) r.o.add(i);
   }
   return r;
 }
@@ -149,11 +169,11 @@ function month() {
     b.setAttribute('aria-pressed', n === sel);
   });
   $('hint').hidden = S.hintDone;
-  $('legFertile').hidden = !S.set.fertile;
+  $('legFertile').hidden = !fertileOn();
 }
 function paint(b, n, base) {
   const p = isP(n), f = !p && A.f.has(n), same = p ? isP : x => !isP(x) && A.f.has(x);
-  b.className = base + (p ? ' p' : f ? ' f' : S.set.fertile && A.o.has(n) ? ' o' : '');
+  b.className = base + (p ? ' p' : f ? ' f' : fertileOn() && A.o.has(n) ? ' o' : '');
   if (p || f) { if (!same(n - 1)) b.classList.add('s'); if (!same(n + 1)) b.classList.add('e'); }
   if (n === A.t) b.classList.add('today');
 }
@@ -161,7 +181,7 @@ function cycleDay(n) { let r = null; for (const x of A.c) if (x.start <= n) r = 
 function day() {
   const e = S.days[iso(sel)] || {}, ok = canEdit(sel), cd = cycleDay(sel);
   $('dayTitle').textContent = fmt(sel, { weekday: 'long', day: 'numeric', month: 'long' });
-  $('daySub').textContent = !ok ? (A.f.has(sel) ? 'Periode erwartet' : S.set.fertile && A.o.has(sel) ? 'Fruchtbar (geschätzt)' : 'Liegt in der Zukunft') : cd ? 'Zyklustag ' + cd : 'Vor dem ersten Eintrag';
+  $('daySub').textContent = !ok ? (A.f.has(sel) ? 'Periode erwartet' : fertileOn() && A.o.has(sel) ? 'Fruchtbar (geschätzt)' : 'Liegt in der Zukunft') : cd ? 'Zyklustag ' + cd : 'Vor dem ersten Eintrag';
   const t = $('dayToggle'); t.hidden = !ok; t.textContent = e.p ? 'Entfernen' : 'Periode'; t.classList.toggle('on', !!e.p);
   t.setAttribute('aria-label', e.p ? 'Periode an diesem Tag entfernen' : 'Periode an diesem Tag eintragen');
   $('dayBody').hidden = !ok; $('flowWrap').hidden = !e.p;
@@ -262,7 +282,15 @@ function history() {
   for (const b of $('range').children) b.setAttribute('aria-pressed', +b.dataset.v === range);
   const p = parts(A.t), from = range ? num(p.y, p.m - range, p.d) : full[0].start;
   const data = (metric === 'len' ? A.c.filter(x => x.ok) : A.c.filter(x => !(x === A.last && A.ongoing))).filter(x => x.start >= from).map(x => ({ x: x.start, v: x[metric] }));
-  chart(data, from); patterns(); cycles(full);
+  chart(data, from); patterns(); cycles(full); method();
+}
+function method() {
+  const de = x => x.toLocaleString('de-DE', { maximumFractionDigits: 1 });
+  const src = { own: 'deiner Angabe von ' + de(A.pr.len) + ' Tagen', horm: 'einem üblichen Zyklus von 28 Tagen', age: 'dem Durchschnitt für Angaben wie deine (' + de(A.pr.len) + ' Tage)', avg: 'dem allgemeinen Durchschnitt (' + de(A.pr.len) + ' Tage)' }[A.pr.src];
+  let t = A.own ? 'Aus ' + (A.own === 1 ? 'deinem letzten Zyklus' : 'deinen letzten ' + A.own + ' Zyklen') + ' und ' + src + '. Je mehr du einträgst, desto stärker zählt dein eigener Rhythmus.' : 'Aus ' + src + '.';
+  t += ' Ergebnis: ' + de(A.exact) + ' Tage, ± ' + days(A.spread) + '.';
+  if (A.own >= 3 && (A.exact < 24 || A.exact > 38)) t += ' Üblich sind bei Erwachsenen 24 bis 38 Tage. Deine Zyklen liegen im Schnitt außerhalb davon, sprich das am besten in der Frauenarztpraxis an.';
+  $('method').textContent = t;
 }
 function readout(data) {
   const r = $('readout'); r.textContent = ''; const b = document.createElement('b'), s = document.createElement('span');
@@ -325,14 +353,12 @@ function toast(msg, before) {
 const dlg = $('settings');
 function settings() {
   $('setFertile').checked = S.set.fertile;
-  document.querySelectorAll('.step').forEach(e => { e.querySelector('output').textContent = days(S.set[e.dataset.key]); });
   $('lastBackup').textContent = S.backup ? 'Zuletzt am ' + dm(un(S.backup)) + '.' : 'Noch keine Sicherung vorhanden.';
 }
 $('openSettings').onclick = () => { hideToast(); settings(); dlg.showModal(); };
 $('closeSettings').onclick = () => dlg.close();
 dlg.addEventListener('click', e => { if (e.target === dlg) dlg.close(); });
 $('setFertile').onchange = e => { S.set.fertile = e.target.checked; commit(); };
-document.querySelectorAll('.step').forEach(e => { const k = e.dataset.key, [lo, hi] = k === 'len' ? [18, 60] : [1, 12]; [...e.querySelectorAll('button')].forEach((b, i) => { b.onclick = () => { S.set[k] = Math.min(hi, Math.max(lo, S.set[k] + (i ? 1 : -1))); commit(); settings(); }; }); });
 async function give(name, type, text) {
   const f = new File([text], name, { type });
   if (navigator.canShare?.({ files: [f] })) { try { await navigator.share({ files: [f] }); return true; } catch (e) { if (e.name === 'AbortError') return false; } }
@@ -344,24 +370,72 @@ $('file').onchange = async e => {
   const f = e.target.files[0]; e.target.value = ''; if (!f) return;
   let n; try { n = clean(JSON.parse(await f.text())); } catch { alert('Diese Datei ist keine Sicherung aus dieser App. Wähle eine Datei, die mit „kalender-sicherung“ beginnt.'); return; }
   if (Object.keys(S.days).length && !confirm('Die Sicherung ersetzt alle jetzigen Einträge. Fortfahren?')) return;
-  S = n; commit(); settings(); dlg.close(); toast('Sicherung geladen');
+  S = n; S.intro = true; commit(); settings(); dlg.close(); toast('Sicherung geladen');
 };
-$('wipe').onclick = () => { if (!confirm('Alle Einträge auf diesem Gerät endgültig löschen?')) return; S = fresh(); try { if (!DEMO) localStorage.removeItem(KEY + '.defekt'); } catch {} commit(); settings(); dlg.close(); };
+$('wipe').onclick = () => { if (!confirm('Alle Einträge auf diesem Gerät endgültig löschen?')) return; S = fresh(); S.intro = true; try { if (!DEMO) localStorage.removeItem(KEY + '.defekt'); } catch {} commit(); settings(); dlg.close(); };
 function icsText() {
   const d = n => iso(n).replaceAll('-', '');
   return ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Kalender//DE', 'BEGIN:VEVENT', 'UID:kalender-' + d(A.next) + '@local', 'DTSTAMP:' + d(A.t) + 'T000000Z', 'DTSTART;VALUE=DATE:' + d(A.next), 'DTEND;VALUE=DATE:' + d(A.next + 1), 'SUMMARY:Kalender', 'TRANSP:TRANSPARENT', 'BEGIN:VALARM', 'ACTION:DISPLAY', 'DESCRIPTION:Kalender', 'TRIGGER:-P1DT15H', 'END:VALARM', 'END:VEVENT', 'END:VCALENDAR', ''].join('\r\n');
 }
 $('ics').onclick = () => { if (A.next === null) { alert('Trag zuerst eine Periode ein, dann kann die App erinnern.'); return; } give('kalender-erinnerung.ics', 'text/calendar', icsText()); };
 
+/* ---- Einstieg ---- */
+const intro = $('intro'), F = { born: 'iBorn', cm: 'iCm', kg: 'iKg', len: 'iLen' };
+let only = false;
+function openIntro(justMe) {
+  only = justMe; for (const k in F) $(F[k]).value = S.set[k] === null ? '' : String(S.set[k]).replace('.', ',');
+  $('iHorm').checked = S.set.horm; $('meErr').textContent = ''; $('pastErr').textContent = '';
+  $('meNext').textContent = only ? 'Speichern' : 'Weiter'; $('meSkip').textContent = only ? 'Abbrechen' : 'Überspringen';
+  $('me').hidden = false; $('past').hidden = true; intro.showModal();
+}
+function step2() { $('rows').textContent = ''; addRow(); $('me').hidden = true; $('past').hidden = false; intro.scrollTop = 0; }
+function endIntro() { S.intro = true; sel = today(); const p = parts(sel); cur = { y: p.y, m: p.m }; intro.close(); commit(); }
+$('me').onsubmit = e => {
+  e.preventDefault(); const v = {}, name = { born: 'Geburtsjahr', cm: 'Größe', kg: 'Gewicht', len: 'Zyklus' };
+  for (const [k, lo, hi] of LIMITS) {
+    const raw = $(F[k]).value.trim().replace(',', '.'); if (!raw) { v[k] = null; continue; }
+    const x = Number(raw); if (!(x >= lo && x <= hi) || (k !== 'kg' && !Number.isInteger(x))) { $('meErr').textContent = name[k] + ': Bitte einen Wert zwischen ' + lo + ' und ' + hi + ' eingeben.'; $(F[k]).focus(); return; }
+    v[k] = x;
+  }
+  Object.assign(S.set, v, { horm: $('iHorm').checked }); commit();
+  if (only) { intro.close(); return; } step2();
+};
+$('meSkip').onclick = () => { if (only) intro.close(); else step2(); };
+$('pastSkip').onclick = endIntro;
+intro.addEventListener('cancel', e => { if (!only) e.preventDefault(); });
+function addRow() {
+  const n = $('rows').children.length, d = document.createElement('div'); d.className = 'span';
+  d.innerHTML = '<b>' + (n ? 'Davor' : 'Letzte Periode') + '</b><label>Von<input type="date" max="' + iso(today()) + '"></label><label>Bis<input type="date" max="' + iso(today()) + '"></label>';
+  $('rows').append(d); $('addRow').hidden = n >= 5;
+}
+$('addRow').onclick = addRow;
+$('past').onsubmit = e => {
+  e.preventDefault(); const list = [], T = today();
+  for (const d of $('rows').children) {
+    const [a, b] = [...d.querySelectorAll('input')].map(x => x.value); if (!a && !b) continue;
+    const err = m => { $('pastErr').textContent = m; };
+    if (!a) return err('Bei einer Periode fehlt der erste Tag.');
+    const s = un(a), z = b ? un(b) : Math.min(T, s + S.set.dur - 1);
+    if (s > T || z > T) return err('Eintragen geht nur bis heute.');
+    if (z < s) return err('„Bis“ liegt vor „Von“. Bitte ein Datum anpassen.');
+    if (z - s > 13) return err('Eine Periode ist länger als 14 Tage. Bitte die Daten prüfen.');
+    list.push([s, z]);
+  }
+  for (const [s, z] of list) for (let n = s; n <= z; n++) edit(n, x => { x.p = 1; });
+  endIntro();
+};
+$('about').onclick = () => { dlg.close(); openIntro(true); };
+
 /* ---- Start ---- */
 $('demo').hidden = !DEMO;
 const standalone = navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
 let seen = false; try { seen = sessionStorage.getItem('install') === '1'; } catch {}
 $('install').hidden = DEMO || standalone || seen || !/iPhone|iPad/.test(navigator.userAgent);
-$('installClose').onclick = () => { $('install').hidden = true; try { sessionStorage.setItem('install', '1'); } catch {} };
+$('installClose').onclick = () => { $('install').hidden = true; if (!S.intro) openIntro(false); try { sessionStorage.setItem('install', '1'); } catch {} };
 // Nach Mitternacht oder beim Zurückkehren den heutigen Tag neu setzen
 document.addEventListener('visibilitychange', () => { if (!document.hidden && today() !== lastToday) { lastToday = today(); sel = lastToday; const p = parts(sel); cur = { y: p.y, m: p.m }; A = analyse(); render(); } });
 addEventListener('resize', () => { if (view === 'verlauf') history(); });
 navigator.storage?.persist?.().catch(() => {});
 if ('serviceWorker' in navigator && location.protocol === 'https:' || location.hostname === 'localhost') navigator.serviceWorker?.register('sw.js').catch(() => {});
 show('monat');
+if (!S.intro && !broken && $('install').hidden) openIntro(false);
