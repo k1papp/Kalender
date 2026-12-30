@@ -31,6 +31,7 @@
       <div>
         <h1 id="statusBig"></h1>
         <p id="statusText"></p>
+        <p id="ovText" hidden></p>
       </div>
       <button class="icon" id="openSettings" aria-label="Einstellungen">
         <svg viewBox="0 0 24 24"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.6"/><circle cx="8" cy="17" r="2.6"/></svg>
@@ -46,7 +47,7 @@
     </div>
     <p id="hint">Seitwärts ziehen, um die Periode einzutragen.</p>
     <div id="day">
-      <button id="grip" aria-controls="dayBody"><svg viewBox="0 0 40 12"><path d="M8 8l12-5 12 5"/></svg></button>
+      <button id="grip" aria-controls="dayBody"><span>Symptome und Notiz</span><svg viewBox="0 0 40 12"><path d="M8 8l12-5 12 5"/></svg></button>
       <div class="dayhead">
         <div><h3 id="dayTitle"></h3><p id="daySub"></p></div>
         <button id="dayToggle" class="pill"></button>
@@ -71,6 +72,22 @@
     <div id="year"></div>
   </section>
 
+  <section id="view-symptome" hidden>
+    <h1>Symptome</h1>
+    <h2>Wie geht es dir?</h2>
+    <div class="seg small" id="logDay" role="group" aria-label="Tag"></div>
+    <div class="chips" id="sym2" role="group" aria-label="Symptome"></div>
+    <h2>Prognose</h2>
+    <div id="forecast"></div>
+    <h2>Benachrichtigungen</h2>
+    <p class="lead" id="remText"></p>
+    <div id="remList"></div>
+    <button class="pill" id="remBtn"></button>
+    <label class="row"><span>Diskreter Text<small>Auf dem Sperrbildschirm stehen dann keine Symptome.</small></span><input type="checkbox" id="setDiscreet" role="switch"></label>
+    <div id="reviewWrap"><h2>Hat es gestimmt?</h2><div id="review"></div></div>
+    <div id="patWrap"><h2>Deine Muster</h2><div id="patterns"></div></div>
+  </section>
+
   <section id="view-verlauf" hidden>
     <h1 id="histTitle">Verlauf</h1>
     <div id="histEmpty" class="lead" hidden>Sobald zwei Perioden eingetragen sind, erscheint hier deine Kurve. Ältere Perioden kannst du im Monat jederzeit nachtragen.</div>
@@ -79,7 +96,6 @@
       <div id="readout" aria-live="polite"></div>
       <div id="chart"></div>
       <div class="seg small" id="range" role="group" aria-label="Zeitraum"></div>
-      <div id="patterns"></div>
       <h2>Zyklen</h2>
       <div id="cycles"></div>
       <h2>So entsteht die Vorhersage</h2>
@@ -91,20 +107,18 @@
 <nav class="tabs">
   <button data-view="monat"><svg viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="15" rx="3"/><path d="M4 10h16M8 15h6"/></svg>Monat</button>
   <button data-view="jahr"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="6.4" height="6.4" rx="1.6"/><rect x="13.6" y="4" width="6.4" height="6.4" rx="1.6"/><rect x="4" y="13.6" width="6.4" height="6.4" rx="1.6"/><rect x="13.6" y="13.6" width="6.4" height="6.4" rx="1.6"/></svg>Jahr</button>
-  <button data-view="verlauf"><svg viewBox="0 0 24 24"><path d="M4 16c3 0 3.5-8 7-8s3.500 6 5.500 6S19 11 20 9"/></svg>Verlauf</button>
+  <button data-view="symptome"><svg viewBox="0 0 24 24"><path d="M12 20s-7.5-4.6-7.5-10A4.3 4.3 0 0 1 12 7.3 4.3 4.3 0 0 1 19.5 10c0 5.400-7.5 10-7.5 10z"/></svg>Symptome</button>
+  <button data-view="verlauf"><svg viewBox="0 0 24 24"><path d="M4 16c3 0 3.5-8 7-8s3.5 6 5.5 6S19 11 20 9"/></svg>Verlauf</button>
 </nav>
 
 <div id="toast" role="status" hidden><span></span><button>Rückgängig</button></div>
 
 <dialog id="settings" aria-labelledby="setTitle">
   <div class="dlghead"><h2 id="setTitle">Einstellungen</h2><button class="text" id="closeSettings">Fertig</button></div>
-  <label class="row"><span>Fruchtbare Tage anzeigen<small>Nur eine Schätzung, nicht zur Verhütung geeignet.</small></span><input type="checkbox" id="setFertile" role="switch"></label>
+  <label class="row"><span>Eisprung und fruchtbare Tage<small>Nur eine Schätzung, nicht zur Verhütung geeignet.</small></span><input type="checkbox" id="setFertile" role="switch"></label>
   <button class="row act" id="about"><span>Angaben zu dir<small>Alter, Größe, Gewicht und üblicher Zyklus</small></span></button>
-  <h3>Erinnerungen</h3>
-  <label class="row"><span>Klartext in Erinnerungen<small>Aus: Auf dem Sperrbildschirm steht nur „Kalender“.</small></span><input type="checkbox" id="setPlain" role="switch"></label>
-  <button class="row act" id="ics"><span>In den iPhone-Kalender übernehmen<small id="icsText"></small></span></button>
   <h3>Zeichen im Kalender</h3>
-  <div class="legend"><span><i class="k p"></i>Periode</span><span><i class="k f"></i>Periode erwartet</span><span><i class="k o"></i>Fruchtbar (geschätzt)</span><span><i class="k m g"></i>Eigener Eintrag</span><span><i class="k m"></i>Hinweis aus deinen Mustern</span></div>
+  <div class="legend"><span><i class="k p"></i>Periode</span><span><i class="k f"></i>Periode erwartet</span><span><i class="k o"></i>Fruchtbar (geschätzt)</span><span><i class="k v"></i>Eisprung (geschätzt)</span><span><i class="k m g"></i>Eigener Eintrag</span><span><i class="k m"></i>Hinweis aus deinen Mustern</span></div>
   <h3>Sicherung</h3>
   <button class="row act" id="export"><span>Sicherung speichern<small id="lastBackup"></small></span></button>
   <button class="row act" id="import"><span>Sicherung laden</span></button>
@@ -120,7 +134,7 @@
     <label class="row"><span>Größe in cm</span><input id="iCm" type="text" inputmode="numeric" maxlength="3" placeholder="170"></label>
     <label class="row"><span>Gewicht in kg</span><input id="iKg" type="text" inputmode="decimal" maxlength="5" placeholder="65"></label>
     <label class="row"><span>Üblicher Zyklus in Tagen<small>Leer lassen, wenn du es nicht weißt.</small></span><input id="iLen" type="text" inputmode="numeric" maxlength="2" placeholder="28"></label>
-    <label class="row"><span>Ich verhüte hormonell<small>Dann zeigt die App keine fruchtbaren Tage.</small></span><input type="checkbox" id="iHorm" role="switch"></label>
+    <label class="row"><span>Ich verhüte hormonell<small>Dann zeigt die App weder Eisprung noch fruchtbare Tage.</small></span><input type="checkbox" id="iHorm" role="switch"></label>
     <p class="err" id="meErr" role="alert"></p>
     <div class="foot"><button type="button" class="text" id="meSkip">Überspringen</button><button class="pill" id="meNext">Weiter</button></div>
   </form>

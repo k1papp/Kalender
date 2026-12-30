@@ -98,7 +98,8 @@ textarea::placeholder{color:var(--soft)}
 .mini i.p.today{color:var(--on-band)}
 
 #view-verlauf h1{margin-bottom:14px}
-#view-verlauf h2{margin:28px 0 10px}
+#view-verlauf h2,#view-symptome h2{margin:28px 0 10px}
+#view-symptome h1+h2{margin-top:14px}
 .seg.small{margin-top:6px}.seg.small button{font-size:15px}
 #readout{margin:16px 0 4px;min-height:52px}
 #readout b{font:700 24px/1.2 var(--round);display:block}
@@ -167,7 +168,7 @@ body.monat main{flex:1;min-height:0;width:100%;padding-bottom:0}
 #todayBtn{position:absolute;right:2px;bottom:10px;min-height:44px;padding:0 18px;border-radius:22px;background:var(--ink);color:var(--bg);font-weight:650}
 #hint{flex:none;padding:6px 0}
 #day{flex:none;margin:0 -18px;padding:0 18px 12px;background:var(--raise);border-top:1px solid var(--line);border-radius:20px 20px 0 0;box-shadow:0 -6px 20px rgba(74,44,53,.08);max-height:62%;display:flex;flex-direction:column}
-#grip{height:28px;display:grid;place-items:center;color:var(--soft);flex:none;width:100%}
+#grip{height:36px;display:flex;align-items:center;justify-content:center;gap:2px;font-size:14px;font-weight:600;color:var(--soft);flex:none;width:100%}
 #grip svg{width:40px;height:12px;transition:transform .2s}
 #day.open #grip svg{transform:rotate(180deg)}
 #dayBody{overflow-y:auto;overscroll-behavior:contain;min-height:0}
@@ -175,3 +176,16 @@ body.monat main{flex:1;min-height:0;width:100%;padding-bottom:0}
 #day:not(.open) #dayBody{display:none}
 #day textarea{background:var(--bg)}
 #dayHint{margin-top:6px}
+.d.v .n{box-shadow:inset 0 0 0 2px var(--gold);border-radius:50%;width:32px;height:32px}
+.d.v.today .n{box-shadow:0 0 0 2px var(--bg),0 0 0 4px var(--gold)}
+.k.v{width:14px;height:14px;border:2px solid var(--gold);border-radius:50%}
+#sym2{margin-top:12px}
+#forecast h3,#review h3{font-size:16px;margin:16px 0 2px}
+.fc{display:grid;grid-template-columns:92px 1fr auto;gap:10px;align-items:center;width:100%;min-height:46px;text-align:left;border-bottom:1px solid var(--line);font-family:inherit}
+.fc span{color:var(--soft);font-size:15px}.fc b{font-weight:600}
+.fc em{font-style:normal;font-size:14px;color:var(--soft)}.fc em.yes{color:var(--tint-ink);font-weight:600}
+#remList ul{list-style:none;margin:6px 0 0;padding:0}
+#remList li{padding:9px 0;border-bottom:1px solid var(--line)}
+#remList li span{display:block;color:var(--soft);font-size:14px}
+#remBtn{margin:14px 0 6px;width:100%}
+#view-symptome .row{border-bottom:0}

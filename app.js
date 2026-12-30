@@ -3,7 +3,7 @@
 const $ = id => document.getElementById(id);
 const KEY = 'kalender.v1';
 const DEMO = new URLSearchParams(location.search).has('demo');
-const SYM = { kraempfe:'Krämpfe', kopf:'Kopfschmerzen', ruecken:'Rückenschmerzen', brust:'Brustspannen', blaeh:'Blähbauch', muede:'Müdigkeit', schlaf:'Schlecht geschlafen', hunger:'Heißhunger', haut:'Unreine Haut', gereizt:'Schlechte Laune', gut:'Gute Laune' };
+const SYM = { kraempfe:'Krämpfe', kopf:'Kopfschmerzen', ruecken:'Rückenschmerzen', brust:'Brustspannen', blaeh:'Blähbauch', muede:'Müdigkeit', schlaf:'Schlecht geschlafen', hunger:'Heißhunger', haut:'Unreine Haut', gereizt:'Schlechte Laune', uebel:'Übelkeit', schwindel:'Schwindel', bauch:'Verdauungsprobleme', ausfluss:'Ausfluss', antrieb:'Antriebslos', gut:'Gute Laune' };
 const FLOW = ['Leicht', 'Mittel', 'Stark'];
 
 /* ---- Datum: Tage als ganze Zahlen (UTC), dadurch keine Sommerzeit-Fehler ---- */
@@ -19,7 +19,7 @@ const days = n => n + (n === 1 ? ' Tag' : ' Tage');
 
 /* ---- Speicher ---- */
 const LIMITS = [['len', 18, 60], ['born', 1940, new Date().getFullYear() - 9], ['cm', 120, 220], ['kg', 30, 250]];
-const fresh = () => ({ v: 1, days: {}, set: { len: null, dur: 5, fertile: true, born: null, cm: null, kg: null, horm: false, plain: false }, backup: null, hintDone: false, intro: false });
+const fresh = () => ({ v: 1, days: {}, set: { len: null, dur: 5, fertile: true, born: null, cm: null, kg: null, horm: false, discreet: false }, backup: null, remind: null, hintDone: false, intro: false });
 /** Prüft und bereinigt geladene Daten; wirft bei fremden Dateien. */
 function clean(o) {
   if (!o || o.v !== 1 || typeof o.days !== 'object' || !o.days) throw new Error('format');
@@ -35,7 +35,7 @@ function clean(o) {
   }
   const s = o.set || {};
   for (const [k, lo, hi] of LIMITS) if (typeof s[k] === 'number' && s[k] >= lo && s[k] <= hi) r.set[k] = s[k];
-  r.set.horm = s.horm === true; r.set.plain = s.plain === true; r.intro = !!o.intro;
+  r.set.horm = s.horm === true; r.set.discreet = s.discreet === true; r.remind = Number.isInteger(o.remind) ? o.remind : null; r.intro = !!o.intro;
   r.set.fertile = s.fertile !== false;
   r.backup = typeof o.backup === 'string' ? o.backup : null;
   r.hintDone = !!o.hintDone;
@@ -104,7 +104,7 @@ function analyse() {
   const exact = (pr.len * PRIOR_N + sum(L)) / (PRIOR_N + own), len = Math.round(exact), dur = D.length ? Math.round(sum(D) / D.length) : S.set.dur;
   const m = own ? sum(L) / own : 0;
   const spread = Math.max(1, Math.round(Math.sqrt((pr.sd ** 2 * PRIOR_N + sum(L.map(x => (x - m) ** 2))) / (PRIOR_N + own))));
-  const r = { t, c, last, ongoing, len, exact, own, pr, dur, spread, next: null, late: 0, stale: false, f: new Set(), o: new Set() };
+  const r = { t, c, last, ongoing, len, exact, own, pr, dur, spread, next: null, late: 0, stale: false, f: new Set(), o: new Set(), ov: new Set() };
   if (!last) return r;
   if (t - last.start > len + 60) { r.stale = true; return r; }
   const due = last.start + len;
@@ -114,24 +114,38 @@ function analyse() {
     for (let i = 0; i < dur; i++) r.f.add(s + i);
     const ov = (k ? s : due) - LUTEAL;
     for (let i = ov - 5; i <= ov + 1; i++) if (i > last.end) r.o.add(i);
+    if (ov > last.end) r.ov.add(ov);
   }
   return r;
 }
 
 /* ---- Muster ----
-   Für jede Beschwerde: an welchen Tagen vor/nach Periodenbeginn trat sie in den letzten sechs Zyklen auf?
-   Es zählt erst ab drei Perioden und wenn sie bei mindestens der Hälfte (± 1 Tag) wiederkehrt. */
-function findPatterns() {
-  const starts = A.c.slice(-6).map(x => x.start), n = starts.length, out = []; if (n < 3) return out;
-  const need = Math.max(3, Math.ceil(n / 2)), has = (d, k) => !!S.days[iso(d)]?.sym?.includes(k);
+   Für jedes Symptom: an welchen Tagen vor/nach Periodenbeginn trat es in den letzten sechs Zyklen mit Symptom-Einträgen auf?
+   Es zählt ab zwei Zyklen und wenn es bei mindestens der Hälfte (± 1 Tag) wiederkehrt. */
+const BACK = -13, AHEAD = 13, has = (d, k) => !!S.days[iso(d)]?.sym?.includes(k);
+const tracked = s => { for (let n = s + BACK; n <= s + AHEAD; n++) if (S.days[iso(n)]?.sym) return true; return false; };
+function findPatterns(all) {
+  const starts = all.filter(tracked).slice(-6), out = []; if (starts.length < 2) return out;
   for (const k in SYM) {
-    const hit = o => starts.filter(s => has(s + o, k)).length, near = o => starts.filter(s => has(s + o - 1, k) || has(s + o, k) || has(s + o + 1, k)).length;
+    // Tage, die im laufenden Zyklus noch bevorstehen, zählen nicht als Fehlschlag
+    const el = o => starts.filter(s => s + o <= A.t), need = o => Math.max(2, Math.ceil(el(o).length / 2));
+    const near = o => el(o).filter(s => has(s + o - 1, k) || has(s + o, k) || has(s + o + 1, k)).length;
     let run = null;
-    const close = () => { if (run) { run.n = starts.filter(s => { for (let o = run.a; o <= run.b; o++) if (has(s + o, k)) return true; return false; }).length; if (run.n >= need) out.push(run); run = null; } };
-    for (let o = -14; o <= 6; o++) if (hit(o) && near(o) >= need) { if (run && o - run.b <= 2) run.b = o; else { close(); run = { k, a: o, b: o, of: n }; } }
+    const close = () => { if (run) { const e = el(run.a); run.of = e.length; run.n = e.filter(s => { for (let o = run.a; o <= run.b; o++) if (has(s + o, k)) return true; return false; }).length; if (run.n >= need(run.a)) out.push(run); run = null; } };
+    for (let o = BACK; o <= AHEAD; o++) if (el(o).some(s => has(s + o, k)) && near(o) >= need(o)) { if (run && o - run.b <= 2) run.b = o; else { close(); run = { k, a: o, b: o }; } }
     close();
   }
-  return out.sort((x, y) => y.n - x.n || x.a - y.a);
+  return out.sort((x, y) => y.n / y.of - x.n / x.of || y.n - x.n || x.a - y.a);
+}
+/** Rückblick: Was hätte die App vor dem jeweiligen Zyklus vorhergesagt, und wurde es eingetragen (± 1 Tag)? */
+function review() {
+  const st = A.c.map(x => x.start), out = [];
+  for (let i = Math.max(2, st.length - 3); i < st.length; i++) {
+    if (!tracked(st[i])) continue;
+    const items = findPatterns(st.slice(0, i)).filter(p => st[i] + p.b + 1 <= A.t).map(p => { let hit = false; for (let o = p.a - 1; o <= p.b + 1; o++) hit = hit || has(st[i] + o, p.k); return { ...p, from: st[i] + p.a, to: st[i] + p.b, hit }; });
+    if (items.length) out.push({ start: st[i], items: items.sort((x, y) => x.from - y.from) });
+  }
+  return out.reverse();
 }
 function hintsFor(n) {
   if (A.next === null || n < A.t) return [];
@@ -140,8 +154,8 @@ function hintsFor(n) {
   return [...new Set(r)];
 }
 const names = a => { const s = [...new Set(a.map(p => SYM[p.k]))].map((x, i) => i ? x.replace(/^(Schlechte?|Unreine|Gute) /, m => m.toLowerCase()) : x); return s.length < 2 ? s.join('') : s.slice(0, -1).join(', ') + ' und ' + s[s.length - 1]; };
-const when = p => { const w = p.a === p.b ? days(Math.abs(p.a)) : Math.abs(p.a) + ' bis ' + days(Math.abs(p.b)); return p.b < 0 ? w.replace(/Tage$/, 'Tage') + ' vor der Periode' : p.a < 0 ? 'rund um den Beginn der Periode' : p.a === p.b ? 'am ' + (p.a + 1) + '. Tag der Periode' : 'vom ' + (p.a + 1) + '. bis ' + (p.b + 1) + '. Zyklustag'; };
-const study = () => { A = analyse(); A.pat = findPatterns(); };
+const when = p => p.b < 0 ? (p.a === p.b ? days(-p.a) : -p.a + ' bis ' + days(-p.b)) + ' vor der Periode' : p.a < 0 ? 'rund um den Beginn der Periode' : p.a === p.b ? 'am ' + (p.a + 1) + '. Zyklustag' : 'vom ' + (p.a + 1) + '. bis ' + (p.b + 1) + '. Zyklustag';
+const study = () => { A = analyse(); A.pat = findPatterns(A.c.map(x => x.start)); };
 
 /* ---- Zustand ---- */
 let S = load(), A, view = 'monat', sel = today();
@@ -150,7 +164,7 @@ const canEdit = n => n <= today();
 
 study();
 function commit() { save(); study(); render(); }
-function render() { if (view === 'monat') { status(); month(); day(); } else if (view === 'jahr') yearView(); else history(); }
+function render() { if (view === 'monat') { status(); month(); day(); } else if (view === 'jahr') yearView(); else if (view === 'symptome') symptoms(); else history(); }
 
 /* ---- Monat ---- */
 function status() {
@@ -171,7 +185,9 @@ function status() {
   const N = $('notice'); let when2 = null, H = [];
   for (let i = 0; i < 3 && !H.length; i++) { H = hintsFor(A.t + i); when2 = ['Heute möglich', 'Morgen möglich', 'Übermorgen möglich'][i]; }
   N.hidden = !H.length;
-  if (H.length) { N.children[0].textContent = when2 + ': ' + names(H.slice(0, 3)); const w = when(H[0]); N.children[1].textContent = (H.length > 1 ? SYM[H[0].k] + ' hattest' : 'Das hattest') + ' du bei ' + H[0].n + ' der letzten ' + H[0].of + ' Zyklen ' + w + '.'; }
+  if (H.length) { N.children[0].textContent = when2 + ': ' + names(H.slice(0, 3)); const w = when(H[0]); N.children[1].textContent = (H.length > 1 ? SYM[H[0].k] + ' hattest' : 'Das hattest') + ' du bei ' + H[0].n + ' von ' + H[0].of + ' Zyklen ' + w + '.'; }
+  const ov = fertileOn() && A.next !== null ? [...A.ov].filter(n => n >= A.t).sort((a, b) => a - b)[0] : null;
+  $('ovText').hidden = !ov; if (ov) $('ovText').textContent = 'Eisprung voraussichtlich ' + (ov === A.t ? 'heute' : ov === A.t + 1 ? 'morgen' : 'am ' + dm(ov)) + '.';
   $('statusBig').textContent = big; $('statusText').textContent = txt;
 }
 /* Durchgehende Liste aller Monate; gescrollt wird senkrecht */
@@ -204,7 +220,7 @@ function month(visible) {
       const b = cells.get(n), e = S.days[iso(n)], own = !!(e && (e.sym || e.note)), maybe = !own && n !== A.t && !!hintsFor(n).length;
       paint(b, n, 'd'); b.classList.toggle('sel', n === sel);
       b.lastChild.hidden = !own && !maybe; b.lastChild.className = 'dot' + (maybe ? ' maybe' : '');
-      b.setAttribute('aria-label', fmt(n, { weekday: 'long', day: 'numeric', month: 'long' }) + (isP(n) ? ', Periode' : A.f.has(n) ? ', Periode erwartet' : '') + (n === A.t ? ', heute' : ''));
+      b.setAttribute('aria-label', fmt(n, { weekday: 'long', day: 'numeric', month: 'long' }) + (isP(n) ? ', Periode' : A.f.has(n) ? ', Periode erwartet' : fertileOn() && A.ov.has(n) ? ', Eisprung erwartet' : '') + (n === A.t ? ', heute' : ''));
       b.setAttribute('aria-pressed', n === sel);
     }
   }
@@ -221,11 +237,11 @@ function onScroll() {
   const b = cells.get(A.t); if (b) { const r = b.getBoundingClientRect(), g = G.getBoundingClientRect(); $('todayBtn').hidden = open || (r.bottom > g.top + 20 && r.top < g.bottom - 20); }
 }
 G.addEventListener('scroll', () => { onScroll(); if (open && Date.now() > auto && document.activeElement !== $('note')) setOpen(false); }, { passive: true });
-function setOpen(v) { open = v && canEdit(sel); quiet(); $('day').classList.toggle('open', open); $('grip').setAttribute('aria-expanded', open); $('grip').setAttribute('aria-label', open ? 'Tagesdetails schließen' : 'Tagesdetails öffnen'); $('grip').hidden = !canEdit(sel); onScroll(); if (open) reveal(); }
+function setOpen(v) { open = v && canEdit(sel); quiet(); $('day').classList.toggle('open', open); $('grip').setAttribute('aria-expanded', open); $('grip').hidden = !canEdit(sel); onScroll(); if (open) reveal(); }
 $('grip').onclick = () => setOpen(!open);
 function paint(b, n, base) {
   const p = isP(n), f = !p && A.f.has(n), same = p ? isP : x => !isP(x) && A.f.has(x);
-  b.className = base + (p ? ' p' : f ? ' f' : fertileOn() && A.o.has(n) ? ' o' : '');
+  b.className = base + (p ? ' p' : f ? ' f' : fertileOn() && A.o.has(n) ? ' o' : '') + (!p && fertileOn() && A.ov.has(n) ? ' v' : '');
   if (p || f) { if (!same(n - 1)) b.classList.add('s'); if (!same(n + 1)) b.classList.add('e'); }
   if (n === A.t) b.classList.add('today');
 }
@@ -233,7 +249,7 @@ function cycleDay(n) { let r = null; for (const x of A.c) if (x.start <= n) r = 
 function day() {
   const e = S.days[iso(sel)] || {}, ok = canEdit(sel), cd = cycleDay(sel);
   $('dayTitle').textContent = fmt(sel, { weekday: 'long', day: 'numeric', month: 'long' });
-  $('daySub').textContent = !ok ? (A.f.has(sel) ? 'Periode erwartet' : fertileOn() && A.o.has(sel) ? 'Fruchtbar (geschätzt)' : 'Liegt in der Zukunft') : cd ? 'Zyklustag ' + cd : 'Vor dem ersten Eintrag';
+  $('daySub').textContent = !ok ? (A.f.has(sel) ? 'Periode erwartet' : fertileOn() && A.ov.has(sel) ? 'Eisprung erwartet (geschätzt)' : fertileOn() && A.o.has(sel) ? 'Fruchtbar (geschätzt)' : 'Liegt in der Zukunft') : cd ? 'Zyklustag ' + cd + (fertileOn() && A.ov.has(sel) ? ', Eisprung geschätzt' : '') : 'Vor dem ersten Eintrag';
   const t = $('dayToggle'); t.hidden = !ok; t.textContent = e.p ? 'Entfernen' : 'Periode'; t.classList.toggle('on', !!e.p);
   t.setAttribute('aria-label', e.p ? 'Periode an diesem Tag entfernen' : 'Periode an diesem Tag eintragen');
   const hh = hintsFor(sel); $('dayHint').hidden = !hh.length || sel === A.t; $('dayHint').textContent = hh.length ? 'Könnte auftreten: ' + names(hh) + '.' : '';
@@ -306,7 +322,8 @@ $('grid').addEventListener('click', ev => {
 
 $('dayToggle').onclick = () => { const b = JSON.stringify(S.days), was = isP(sel); edit(sel, e => { if (was) delete e.p; else e.p = 1; }); commit(); toast(was ? 'Periode entfernt' : 'Periode eingetragen', b); };
 FLOW.forEach((l, i) => { const b = document.createElement('button'); b.textContent = l; b.onclick = () => { edit(sel, e => { e.flow = e.flow === i + 1 ? 0 : i + 1; }); commit(); }; $('flow').append(b); });
-Object.entries(SYM).forEach(([k, l]) => { const b = document.createElement('button'); b.textContent = l; b.dataset.k = k; b.onclick = () => { edit(sel, e => { const s = new Set(e.sym || []); s.has(k) ? s.delete(k) : s.add(k); e.sym = [...s]; }); commit(); }; $('sym').append(b); });
+const chips = (id, target) => Object.entries(SYM).forEach(([k, l]) => { const b = document.createElement('button'); b.textContent = l; b.dataset.k = k; b.onclick = () => { edit(target(), e => { const s = new Set(e.sym || []); s.has(k) ? s.delete(k) : s.add(k); e.sym = [...s]; }); commit(); }; $(id).append(b); });
+chips('sym', () => sel); chips('sym2', () => A.t - logDay);
 $('note').addEventListener('input', () => { edit(sel, e => { e.note = $('note').value; }); save(); month(true); });
 $('todayBtn').onclick = () => { sel = today(); const p = parts(sel); setOpen(false); day(); goTo(p.y, p.m, true); };
 
@@ -338,7 +355,7 @@ function history() {
   for (const b of $('range').children) b.setAttribute('aria-pressed', +b.dataset.v === range);
   const p = parts(A.t), from = range ? num(p.y, p.m - range, p.d) : full[0].start;
   const data = (metric === 'len' ? A.c.filter(x => x.ok) : A.c.filter(x => !(x === A.last && A.ongoing))).filter(x => x.start >= from).map(x => ({ x: x.start, v: x[metric] }));
-  chart(data, from); patterns(); cycles(full); method();
+  chart(data, from); cycles(full); method();
 }
 function method() {
   const de = x => x.toLocaleString('de-DE', { maximumFractionDigits: 1 });
@@ -374,11 +391,37 @@ function chart(data, from) {
   const near = ev => { const x = (ev.clientX - C.getBoundingClientRect().left) * W / C.clientWidth; let j = 0; data.forEach((d, i) => { if (Math.abs(X(d.x) - x) < Math.abs(X(data[j].x) - x)) j = i; }); if (j !== pick) { pick = j; chart(data, from); } };
   C.onpointerdown = near; C.onpointermove = ev => { if (ev.pointerType === 'mouse' || ev.buttons) near(ev); };
 }
-function patterns() {
-  const R = $('patterns'); R.textContent = '';
-  if (!A.pat.length) { if (A.c.length) R.innerHTML = '<h2>Deine Muster</h2><p class="lead">Trag ein, wie es dir geht. Kehrt etwas in mindestens drei Zyklen wieder, sagt dir die App vorher Bescheid.</p>'; return; }
-  R.innerHTML = '<h2>Deine Muster</h2><ul>' + A.pat.slice(0, 6).map(p => `<li><b>${SYM[p.k]}</b><span>Bei ${p.n} der letzten ${p.of} Zyklen, ${when(p)}</span></li>`).join('') + '</ul>';
+/* ---- Symptome ---- */
+let logDay = 0;
+function symptoms() {
+  const d = A.t - logDay, e = S.days[iso(d)] || {};
+  for (const b of $('logDay').children) b.setAttribute('aria-pressed', +b.dataset.v === logDay);
+  for (const b of $('sym2').children) b.setAttribute('aria-pressed', !!e.sym?.includes(b.dataset.k));
+  const n = A.c.filter(x => tracked(x.start)).length, F = $('forecast'); F.textContent = '';
+  const add = (box, html, fn) => { const b = document.createElement('button'); b.className = 'fc'; b.innerHTML = html; b.onclick = fn; box.append(b); };
+  const jump = x => () => { sel = x; const p = parts(x); show('monat'); goTo(p.y, p.m); day(); };
+  if (!A.pat.length || A.next === null) {
+    F.innerHTML = '<p class="lead">' + (n < 2 ? 'Trag einfach ein, was du spürst. Sobald sich etwas in zwei Zyklen wiederholt, steht hier, wann es wieder auftreten könnte.' : A.next === null ? 'Trag deine letzte Periode ein, dann gibt es wieder eine Prognose.' : 'Bisher wiederholt sich nichts deutlich. Trag weiter ein, die Prognose lernt mit jedem Zyklus dazu.') + '</p>';
+  } else {
+    const groups = [[A.last.start, A.pat.filter(p => p.a >= 0 && A.last.start + p.b >= A.t)]];
+    for (let i = 0; i < 3; i++) groups.push([A.next + i * A.len, A.pat]);
+    for (const [s, ps] of groups) {
+      const rows = ps.map(p => ({ p, f: Math.max(A.t, s + p.a), z: s + p.b })).filter(r => r.z >= A.t).sort((x, y) => x.f - y.f || x.z - y.z); if (!rows.length) continue;
+      const t = document.createElement('h3'); t.textContent = s <= A.t && s === A.last.start ? 'Laufender Zyklus' : 'Periode ab ' + dm(s); F.append(t);
+      for (const r of rows) add(F, `<span>${r.f === r.z ? fmt(r.f, { day: 'numeric', month: 'short' }) : parts(r.f).m === parts(r.z).m ? parts(r.f).d + '.–' + fmt(r.z, { day: 'numeric', month: 'short' }) : fmt(r.f, { day: 'numeric', month: 'short' }) + '–' + fmt(r.z, { day: 'numeric', month: 'short' })}</span><b>${SYM[r.p.k]}</b><em>${r.p.n} von ${r.p.of}</em>`, jump(r.f));
+    }
+  }
+  const V = $('review'), R = review(); V.textContent = ''; $('reviewWrap').hidden = !R.length;
+  if (R.length) {
+    const all = R.flatMap(x => x.items), hit = all.filter(x => x.hit).length;
+    const l = document.createElement('p'); l.className = 'lead'; l.textContent = hit + ' von ' + all.length + ' Prognosen sind eingetroffen (± 1 Tag).'; V.append(l);
+    for (const x of R) { const t = document.createElement('h3'); t.textContent = 'Periode ab ' + dm(x.start); V.append(t); for (const r of x.items) add(V, `<span>${fmt(r.from, { day: 'numeric', month: 'short' })}</span><b>${SYM[r.k]}</b><em class="${r.hit ? 'yes' : ''}">${r.hit ? '✓ eingetroffen' : 'nicht eingetragen'}</em>`, jump(r.from)); }
+  }
+  reminders();
+  $('patWrap').hidden = !A.pat.length;
+  $('patterns').innerHTML = '<ul>' + A.pat.map(p => `<li><b>${SYM[p.k]}</b><span>Bei ${p.n} von ${p.of} Zyklen, ${when(p)}</span></li>`).join('') + '</ul>';
 }
+[[0, 'Heute'], [1, 'Gestern']].forEach(([v, l]) => { const b = document.createElement('button'); b.textContent = l; b.dataset.v = v; b.onclick = () => { logDay = v; symptoms(); }; $('logDay').append(b); });
 function cycles(full) {
   const R = $('cycles'); R.textContent = ''; const max = Math.max(...full.filter(x => x.ok).map(x => x.len), 28);
   [...full].reverse().forEach(x => {
@@ -391,7 +434,7 @@ function cycles(full) {
 }
 
 /* ---- Navigation, Meldungen ---- */
-function show(v) { const { y, m } = cur; view = v; for (const x of ['monat', 'jahr', 'verlauf']) $('view-' + x).hidden = x !== v; for (const b of document.querySelectorAll('.tabs button')) b.dataset.view === v ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'); document.body.classList.toggle('monat', v === 'monat'); hideToast(); scrollTo(0, 0); render(); if (v === 'monat') { setOpen(false); goTo(y, m); } }
+function show(v) { const { y, m } = cur; view = v; for (const x of ['monat', 'jahr', 'symptome', 'verlauf']) $('view-' + x).hidden = x !== v; for (const b of document.querySelectorAll('.tabs button')) b.dataset.view === v ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'); document.body.classList.toggle('monat', v === 'monat'); hideToast(); scrollTo(0, 0); render(); if (v === 'monat') { setOpen(false); goTo(y, m); } }
 document.querySelectorAll('.tabs button').forEach(b => { b.onclick = () => { if (b.dataset.view === 'jahr') year = cur.y; show(b.dataset.view); }; });
 let tt; const hideToast = () => { $('toast').hidden = true; };
 function toast(msg, before) {
@@ -402,8 +445,7 @@ function toast(msg, before) {
 /* ---- Einstellungen ---- */
 const dlg = $('settings');
 function settings() {
-  $('setFertile').checked = S.set.fertile; $('setPlain').checked = S.set.plain;
-  $('icsText').textContent = 'Für den nächsten Zyklus: Periode' + (A.pat.length ? ' und deine Muster' : '') + '. Danach bitte neu übernehmen.';
+  $('setFertile').checked = S.set.fertile;
   $('lastBackup').textContent = S.backup ? 'Zuletzt am ' + dm(un(S.backup)) + '.' : 'Noch keine Sicherung vorhanden.';
 }
 $('openSettings').onclick = () => { hideToast(); settings(); dlg.showModal(); };
@@ -424,17 +466,41 @@ $('file').onchange = async e => {
   S = n; S.intro = true; commit(); settings(); dlg.close(); toast('Sicherung geladen');
 };
 $('wipe').onclick = () => { if (!confirm('Alle Einträge auf diesem Gerät endgültig löschen?')) return; S = fresh(); S.intro = true; try { if (!DEMO) localStorage.removeItem(KEY + '.defekt'); } catch {} commit(); settings(); dlg.close(); };
-/** Termine für den nächsten Zyklus: Periode und erkannte Muster, je mit Hinweis um 9 Uhr am Vortag bzw. zwei Tage vorher */
-function icsText() {
-  const d = n => iso(n).replaceAll('-', ''), plain = S.set.plain, ev = [];
-  const add = (id, n, title, lead) => { if (n > A.t) ev.push('BEGIN:VEVENT', 'UID:kalender-' + id + '-' + d(n) + '@local', 'DTSTAMP:' + d(A.t) + 'T000000Z', 'DTSTART;VALUE=DATE:' + d(n), 'DTEND;VALUE=DATE:' + d(n + 1), 'SUMMARY:' + (plain ? title.replaceAll(',', '\\,') : 'Kalender'), 'TRANSP:TRANSPARENT', 'BEGIN:VALARM', 'ACTION:DISPLAY', 'DESCRIPTION:Kalender', 'TRIGGER:' + (lead === 2 ? '-P1DT15H' : '-PT15H'), 'END:VALARM', 'END:VEVENT'); };
-  add('p', A.next, 'Periode erwartet', 2);
-  const by = {}; for (const p of A.pat) (by[A.next + p.a] ||= []).push(p);
-  for (const n in by) add('m', +n, 'Möglich: ' + names(by[n]), 1);
-  return ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Kalender//DE', ...ev, 'END:VCALENDAR', ''].join('\r\n');
+/* ---- Benachrichtigungen ----
+   Eine Web-App ohne Server darf auf dem iPhone keine geplanten Mitteilungen auslösen.
+   Deshalb übergibt sie Termine mit Hinweis an den iPhone-Kalender, der sie auch bei geschlossener App meldet. */
+const low = s => s[0].toLowerCase() + s.slice(1), ADJ = ['schlaf', 'haut', 'gereizt', 'antrieb', 'gut'];
+function events() {
+  if (A.next === null || A.next <= A.t) return [];
+  const quiet = S.set.discreet, out = [], by = {};
+  for (const p of A.pat) { if (p.k === 'gut') continue; const d = p.a >= 0 && A.last.start + p.a > A.t ? A.last.start + p.a : A.next + p.a; if (d > A.t) (by[d] ||= []).push(p); }
+  for (const d in by) { const s = by[d].slice(0, 3).map(p => ADJ.includes(p.k) ? low(SYM[p.k]) : SYM[p.k]); out.push({ id: 'm', n: +d, on: true, title: quiet ? 'Schau kurz in deinen Kalender' : 'Heute ' + (s.length > 1 ? s.slice(0, -1).join(', ') + ' oder ' + s[s.length - 1] : s[0]) + '? Schau in deinen Kalender, vielleicht liegt es an deinen Tagen.' }); }
+  out.push({ id: 'p', n: A.next, on: false, title: quiet ? 'Schau in deinen Kalender' : 'Deine Periode wird erwartet' });
+  const at9 = e => e.on ? e.n : e.n - 2; return out.filter(e => at9(e) >= A.t).sort((a, b) => at9(a) - at9(b));
 }
-$('setPlain').onchange = e => { S.set.plain = e.target.checked; save(); };
-$('ics').onclick = () => { if (A.next === null) { alert('Trag zuerst eine Periode ein, dann kann die App erinnern.'); return; } if (A.next <= A.t) { alert('Die nächste Periode ist schon fällig. Trag sie ein, dann gibt es wieder Erinnerungen.'); return; } give('kalender-erinnerungen.ics', 'text/calendar', icsText()); };
+/** Symptome: 9 Uhr am selben Tag. Periode: 9 Uhr zwei Tage vorher. */
+function icsText() {
+  const d = n => iso(n).replaceAll('-', ''), esc = s => s.replace(/([,;\\])/g, '\\$1'), ev = [];
+  // Zeilen nach höchstens 75 Bytes umbrechen (RFC 5545)
+  const fold = l => { const o = []; let cur = '', b = 0; for (const ch of l) { const n = new TextEncoder().encode(ch).length; if (b + n > 73) { o.push(cur); cur = ' '; b = 1; } cur += ch; b += n; } o.push(cur); return o.join('\r\n'); };
+  for (const e of events()) ev.push('BEGIN:VEVENT', 'UID:kalender-' + e.id + '-' + d(e.n) + '@local', 'DTSTAMP:' + d(A.t) + 'T000000Z', 'DTSTART;VALUE=DATE:' + d(e.n), 'DTEND;VALUE=DATE:' + d(e.n + 1), 'SUMMARY:' + esc(e.title), 'TRANSP:TRANSPARENT', 'BEGIN:VALARM', 'ACTION:DISPLAY', 'DESCRIPTION:' + esc(e.title), 'TRIGGER:' + (e.on ? 'PT9H' : '-P1DT15H'), 'END:VALARM', 'END:VEVENT');
+  return ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Kalender//DE', ...ev, 'END:VCALENDAR', ''].map(fold).join('\r\n');
+}
+async function remind() {
+  if (A.next === null) { alert('Trag zuerst eine Periode ein, dann kann die App erinnern.'); return; }
+  if (A.next <= A.t) { alert('Die nächste Periode ist schon fällig. Trag sie ein, dann gibt es wieder Benachrichtigungen.'); return; }
+  if (await give('kalender-benachrichtigungen.ics', 'text/calendar', icsText())) { S.remind = A.last.start; save(); render(); }
+}
+function reminders() {
+  const ev = events(), L = $('remList'); L.textContent = '';
+  const done = S.remind !== null && A.last && S.remind === A.last.start;
+  $('remText').textContent = !ev.length ? 'Sobald eine Vorhersage da ist, kannst du hier Benachrichtigungen einrichten.' : done ? 'Für diesen Zyklus eingerichtet. Nach deiner nächsten Periode bitte neu übernehmen.' : S.remind !== null ? 'Ein neuer Zyklus hat begonnen. Übernimm die Benachrichtigungen neu, damit sie weiter stimmen.' : 'Dein iPhone meldet sich morgens um 9 Uhr, auch wenn die App geschlossen ist. Dafür kommen diese Termine in deinen iPhone-Kalender:';
+  if (ev.length && !done) L.innerHTML = '<ul>' + ev.map(e => `<li><span>${dm(e.on ? e.n : e.n - 2)}, 9 Uhr</span>${e.title}</li>`).join('') + '</ul>';
+  $('remBtn').hidden = !ev.length; $('remBtn').textContent = done ? 'Erneut übernehmen' : 'In den iPhone-Kalender übernehmen'; $('remBtn').classList.toggle('on', done);
+  $('setDiscreet').checked = S.set.discreet;
+}
+$('setDiscreet').onchange = e => { S.set.discreet = e.target.checked; save(); reminders(); };
+$('remBtn').onclick = remind;
 
 /* ---- Einstieg ---- */
 const intro = $('intro'), F = { born: 'iBorn', cm: 'iCm', kg: 'iKg', len: 'iLen' };
