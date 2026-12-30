@@ -6,8 +6,8 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; manifest-src 'self'; connect-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
 <meta name="robots" content="noindex, nofollow">
 <meta name="referrer" content="no-referrer">
-<meta name="theme-color" content="#f8f6fb" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#18121e" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#faf1f1" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#231a1d" media="(prefers-color-scheme: dark)">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Kalender">
@@ -37,6 +37,8 @@
       </button>
     </header>
 
+    <div id="notice" hidden><b></b><span></span></div>
+
     <div class="nav">
       <button class="icon" id="prevM" aria-label="Voriger Monat"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
       <h2 id="monthName" aria-live="polite"></h2>
@@ -47,7 +49,7 @@
     <div id="grid"></div>
     <p id="hint">Zum Eintragen mit dem Finger über die Tage ziehen.</p>
     <div class="legend" id="legend">
-      <span><i class="k p"></i>Periode</span><span><i class="k f"></i>Erwartet</span><span id="legFertile"><i class="k o"></i>Fruchtbar (geschätzt)</span>
+      <span><i class="k p"></i>Periode</span><span><i class="k f"></i>Erwartet</span><span id="legFertile"><i class="k o"></i>Fruchtbar (geschätzt)</span><span id="legMaybe"><i class="k m"></i>Hinweis</span>
     </div>
 
     <div id="day">
@@ -55,6 +57,7 @@
         <div><h3 id="dayTitle"></h3><p id="daySub"></p></div>
         <button id="dayToggle" class="pill"></button>
       </div>
+      <p id="dayHint" hidden></p>
       <div id="dayBody">
         <div id="flowWrap"><h4 id="flowL">Stärke</h4><div class="seg" id="flow" role="group" aria-labelledby="flowL"></div></div>
         <h4 id="symL">Wie geht es dir?</h4>
@@ -103,7 +106,9 @@
   <div class="dlghead"><h2 id="setTitle">Einstellungen</h2><button class="text" id="closeSettings">Fertig</button></div>
   <label class="row"><span>Fruchtbare Tage anzeigen<small>Nur eine Schätzung, nicht zur Verhütung geeignet.</small></span><input type="checkbox" id="setFertile" role="switch"></label>
   <button class="row act" id="about"><span>Angaben zu dir<small>Alter, Größe, Gewicht und üblicher Zyklus</small></span></button>
-  <button class="row act" id="ics"><span>Erinnerung in den iPhone-Kalender<small>Zwei Tage vor der nächsten Periode, mit neutralem Titel.</small></span></button>
+  <h3>Erinnerungen</h3>
+  <label class="row"><span>Klartext in Erinnerungen<small>Aus: Auf dem Sperrbildschirm steht nur „Kalender“.</small></span><input type="checkbox" id="setPlain" role="switch"></label>
+  <button class="row act" id="ics"><span>In den iPhone-Kalender übernehmen<small id="icsText"></small></span></button>
   <h3>Sicherung</h3>
   <button class="row act" id="export"><span>Sicherung speichern<small id="lastBackup"></small></span></button>
   <button class="row act" id="import"><span>Sicherung laden</span></button>
